@@ -1,5 +1,12 @@
 // All copy lives here. The mutator cannot reach this file -- that separation is
 // the reason the hourly operation is safe to run unattended.
+//
+// This module is also served to the browser, because the client recomputes the
+// stylesheet with the very same code the server uses -- one implementation of
+// the clamps and the contrast floor, not two that can drift. So it must not
+// assume Node: `process` does not exist in a browser.
+
+const env = (typeof process !== 'undefined' && process.env) || {};
 
 export const ME = {
   name: 'Saksham Gupta',
@@ -13,8 +20,8 @@ export const ME = {
   // rendered on the page -- keeping it out of the source is the only version of
   // "off by default" that actually holds. Set PHONE and SHOW_PHONE=1 in the
   // environment to publish it.
-  phone: process.env.PHONE || '',
-  showPhone: process.env.SHOW_PHONE === '1' && Boolean(process.env.PHONE),
+  phone: env.PHONE || '',
+  showPhone: env.SHOW_PHONE === '1' && Boolean(env.PHONE),
 };
 
 export const INTRO = [

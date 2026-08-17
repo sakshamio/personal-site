@@ -25,7 +25,12 @@ export function home(state) {
 <section>
   <span class="kicker">Placard</span>
   ${INTRO.map((t) => `<p class="lede">${esc(t)}</p>`).join('\n  ')}
-  <p class="note">${esc(g.note)} <span class="pill${g.by === 'reflex' ? ' reflex' : ''}">${esc(g.by)}</span></p>
+  <p class="note" id="op-note">${esc(g.note)} <span class="pill${g.by === 'reflex' ? ' reflex' : ''}" id="op-by">${esc(g.by)}</span></p>
+  <div class="summon" id="summon-box" hidden>
+    <button class="btn" id="summon">Summon an operation</button>
+    <span class="summonmsg" id="summon-msg">Ask the Spark to operate on this page now</span>
+  </div>
+  <div class="think" id="think" aria-live="polite"></div>
 </section>
 
 <hr class="hr">
@@ -149,7 +154,7 @@ export function lab(state) {
 
 <section style="margin-top:36px">
   <span class="kicker">Measured contrast &middot; this revision</span>
-  <ul class="facts" style="border-top:none; padding-top:6px">
+  <ul class="facts" style="border-top:none; padding-top:6px" id="contrast">
     <li><b>Body text</b><span>${p.ratios.ink}:1 &mdash; AAA needs 7:1</span></li>
     <li><b>Secondary</b><span>${p.ratios.muted}:1 &mdash; AA needs 4.5:1</span></li>
     <li><b>Links</b><span>${p.ratios.link}:1 &mdash; AA needs 4.5:1</span></li>
@@ -165,7 +170,7 @@ export function lab(state) {
   <h2>Operations</h2>
   <table class="log" style="margin-top:20px">
     <thead><tr><th>Rev</th><th>When</th><th>By</th><th>Changed</th><th>In its own words</th></tr></thead>
-    <tbody>
+    <tbody id="log-body">
       ${state.history.length === 0
         ? '<tr><td colspan="5" class="muted">No operations recorded yet.</td></tr>'
         : state.history.map((h) => `<tr>
@@ -179,11 +184,19 @@ export function lab(state) {
   </table>
 </section>
 
-<section style="margin-top:40px">
+<section style="margin-top:44px" id="playground" hidden>
+  <span class="kicker">Playground</span>
+  <h2>Drive it yourself<span class="preview" id="preview-flag" hidden>preview &middot; not saved</span></h2>
+  <p class="muted small" style="margin-top:12px; max-width:64ch">These are the same controls the model gets, running the same validator in your browser. Push the colours together and watch the contrast readout above refuse to go below its floor &mdash; that is the guarantee, not a promise about it.</p>
+  <div class="knobs" id="knobs"></div>
+  <a class="btn" id="restore" href="#" style="margin-top:26px">Restore the model&#39;s revision</a>
+</section>
+
+<section style="margin-top:44px">
   <span class="kicker">Current genome</span>
   <h2>What it may touch</h2>
   <p class="muted small" style="margin-top:12px">Served live at <a href="/api/genome">/api/genome</a>. Anything not in this object is out of reach.</p>
-  <pre class="json" style="margin-top:16px">${esc(JSON.stringify(mutable, null, 2))}</pre>
+  <pre class="json" style="margin-top:16px" id="genome-json">${esc(JSON.stringify(mutable, null, 2))}</pre>
 </section>`;
   return page({ g, state, path: '/lab', title: `The Operation — ${ME.name}`, body });
 }

@@ -38,6 +38,36 @@ validator, walks 4,000 consecutive mutations, and asserts the contrast floor
 and the schema hold at every step. It also enumerates every tag in the rendered
 body and fails if one appears that the templates do not emit.
 
+## The living half
+
+The server renders a complete, readable page; `src/client.js` only makes it
+move. Without JavaScript nothing below is missed except the motion — the summon
+button and the playground stay hidden rather than sitting there dead.
+
+- **It mutates while you watch.** `/api/stream` (SSE) pushes each new genome the
+  moment an operation lands. The client swaps the `<style>` wholesale and the
+  page dissolves into its new palette, type and carving — no reload, no jump.
+- **The model thinks out loud.** A summoned operation is streamed, and SGLang's
+  `reasoning_content` deltas are forwarded to the page, so you watch it
+  deliberate before it commits.
+- **The carvings are lit by the pointer.** `src/lumens.js` ships each bust's
+  luminance field; the client takes its gradient as a surface normal and
+  re-quantises against a light direction that follows the cursor. The marble
+  turns as you move across it.
+- **`/lab` has a playground.** Live controls for every field in `SCHEMA`, with
+  the contrast readout updating as you drag. Every change is routed through the
+  *real* `applyProposal`, so a control cannot produce a state the server would
+  have rejected.
+- **`1`–`4` navigate**, and `g` summons. The rail already printed the numbers.
+
+The client imports the same modules the server renders with (`/js/genome.js`,
+`/js/render.js`, …), so the clamps, the enum whitelist and the WCAG floor have
+exactly one implementation rather than two that can drift.
+
+**The summon button points a public control at a GPU in a flat**, so it is
+throttled on three axes: per visitor, a global floor between jobs, and a hard
+hourly ceiling. Every refusal is a normal explained state in the UI.
+
 ## The busts
 
 Not drawn by hand. [`tools/carve.py`](tools/carve.py) converts open-access
@@ -68,6 +98,9 @@ node test/fuzz.mjs        # the safety proof
 | `MUTATE_INTERVAL_MS` | Default 3600000. |
 | `OPERATE_SECRET` | Enables `GET /api/operate?key=…` to force an operation. |
 | `DATA_DIR` | Where the genome is persisted. Defaults to `/data` when writable. |
+| `SUMMON_PER_IP_MS` | Per-visitor cooldown for the summon button. Default 8 min. |
+| `SUMMON_GLOBAL_MS` | Floor between any two summoned operations. Default 90 s. |
+| `SUMMON_HOURLY_MAX` | Hard ceiling on summoned operations per hour. Default 10. |
 | `PHONE` | Phone number for the resume. Deliberately not committed — this repo is public. |
 | `SHOW_PHONE` | Set to `1` to publish `PHONE` on the resume. Off unless both are set. |
 
@@ -80,6 +113,8 @@ node test/fuzz.mjs        # the safety proof
 | `/dossier` | Resume (`/resume` redirects here) |
 | `/lab` | The operation: contrast audit, surgical record, live genome |
 | `/api/genome` | Current genome + history as JSON |
+| `/api/stream` | SSE: genome changes, operation start, streamed model deltas |
+| `/api/summon` | POST — ask the Spark to operate now (rate limited) |
 | `/healthz` | Liveness, current revision, whether the Spark is reachable |
 
 ## Layout
@@ -92,7 +127,9 @@ src/
   render.js    stylesheet + page shell, all of it driven by the genome
   pages.js     the four pages
   content.js   all copy and resume data (the mutator cannot reach this)
+  client.js    the interactive layer; served to the browser as a module
   ascii.js     generated — do not edit by hand
+  lumens.js    generated — per-cell luminance for pointer relighting
 tools/carve.py the bust converter
 test/fuzz.mjs  the safety proof
 ```

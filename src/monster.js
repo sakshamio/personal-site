@@ -153,6 +153,78 @@ export async function propose(genome, history) {
   };
 }
 
+// Same request, streamed, so a visitor can watch the thing think. SGLang emits
+// the deliberation as `reasoning_content` deltas and the answer as `content`
+// deltas; `onDelta` receives both, tagged, and the JSON is parsed from the
+// accumulated content exactly as in the non-streaming path.
+export async function proposeStream(genome, history, onDelta) {
+  if (!GATEWAY) throw new Error('LLM_GATEWAY_URL not set');
+
+  const started = Date.now();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  let res;
+  try {
+    res = await fetch(GATEWAY.replace(/\/+$/, '') + '/v1/chat/completions', {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Populace-Lane': 'batch',
+        ...(TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}),
+      },
+      body: JSON.stringify({
+        model: MODEL, stream: true, temperature: 1.0, top_p: 0.95, max_tokens: MAX_TOKENS,
+        messages: [
+          { role: 'system', content: SYSTEM },
+          { role: 'user', content: userPrompt(genome, history) },
+        ],
+      }),
+    });
+
+    if (res.status === 503) throw new Error('gateway saturated');
+    if (!res.ok) throw new Error(`gateway ${res.status}: ${(await res.text()).slice(0, 200)}`);
+
+    let reasoning = '';
+    let content = '';
+    let buf = '';
+    const decoder = new TextDecoder();
+
+    for await (const chunk of res.body) {
+      buf += decoder.decode(chunk, { stream: true });
+      // Frames are newline-delimited; the last element may be a partial line,
+      // so it is kept in the buffer rather than parsed.
+      const lines = buf.split('\n');
+      buf = lines.pop() ?? '';
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        let delta;
+        try { delta = JSON.parse(payload)?.choices?.[0]?.delta; } catch { continue; }
+        if (!delta) continue;
+        if (delta.reasoning_content) {
+          reasoning += delta.reasoning_content;
+          onDelta?.({ kind: 'reasoning', text: delta.reasoning_content });
+        }
+        if (delta.content) {
+          content += delta.content;
+          onDelta?.({ kind: 'content', text: delta.content });
+        }
+      }
+    }
+
+    const proposal = extractJSON(content) ?? extractJSON(reasoning);
+    if (!proposal) throw new Error('no JSON in streamed output');
+    return {
+      proposal,
+      meta: { model: MODEL.split('/').pop(), ms: Date.now() - started, tokens: null, cached: false },
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Cheap liveness probe for the vitals panel. Never throws.
 export async function pulse() {
   if (!GATEWAY) return { up: false, reason: 'not configured' };

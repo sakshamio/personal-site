@@ -1,6 +1,9 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SRC_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 import { DEFAULT_GENOME, applyProposal, reflexProposal } from './genome.js';
 import * as monster from './monster.js';
@@ -66,6 +69,28 @@ function save() {
   }
 }
 
+// ---------------------------------------------------------------- bus ----
+
+// Every open page holds one of these. Broadcasts are best-effort: a dead socket
+// is dropped rather than retried, because the next reload resyncs from the
+// server-rendered HTML anyway.
+const clients = new Set();
+
+function broadcast(event, data) {
+  const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of clients) {
+    try { res.write(frame); } catch { clients.delete(res); }
+  }
+}
+
+const publicState = () => ({
+  genome: state.genome,
+  history: state.history.slice(0, 12),
+  alive: state.alive,
+  nextAt: state.nextAt,
+  operating,
+});
+
 // ------------------------------------------------------------ the hour ----
 
 let operating = false;
@@ -89,8 +114,16 @@ async function runOperation(trigger) {
   let meta = null;
   let reason = null;
 
+  broadcast('operation:start', { trigger, at: new Date().toISOString() });
+
   try {
-    const r = await monster.propose(state.genome, state.history);
+    // A visitor-triggered operation is streamed so the page can show the model
+    // deliberating; the hourly one has nobody waiting on it, so it does not
+    // need the extra machinery.
+    const r = trigger === 'summon'
+      ? await monster.proposeStream(state.genome, state.history,
+          (d) => broadcast('operation:delta', d))
+      : await monster.propose(state.genome, state.history);
     proposal = r.proposal;
     meta = r.meta;
     by = meta.model;
@@ -133,9 +166,59 @@ async function runOperation(trigger) {
   state.nextAt = Date.now() + PERIOD_MS;
   save();
 
+  broadcast('genome', publicState());
   console.log(`[operate] rev ${genome.rev} by ${by}: ${changed.join(', ')} (${Date.now() - t0} ms)`);
   return { rev: genome.rev, by, changed };
 }
+
+// ------------------------------------------------------------- summon ----
+
+// The summon button points a public control at a GPU in somebody's flat, so it
+// is throttled on three axes: one visitor may not spam it, the machine gets a
+// floor between jobs however many visitors arrive, and there is a hard ceiling
+// per hour. Anything rejected here is a normal, explainable state in the UI
+// rather than an error.
+const SUMMON = {
+  perIpMs: Number(process.env.SUMMON_PER_IP_MS || 8 * 60_000),
+  globalMs: Number(process.env.SUMMON_GLOBAL_MS || 90_000),
+  hourlyMax: Number(process.env.SUMMON_HOURLY_MAX || 10),
+};
+const seenIps = new Map();       // ip -> last summon ms
+let lastSummon = 0;
+let summonTimes = [];            // rolling hour of accepted summons
+
+function summonVerdict(ip) {
+  if (!monster.configured()) return { ok: false, why: 'No model is configured.' };
+  if (operating) return { ok: false, why: 'An operation is already under way.', busy: true };
+
+  const now = Date.now();
+  summonTimes = summonTimes.filter((t) => now - t < 3_600_000);
+  if (summonTimes.length >= SUMMON.hourlyMax) {
+    return { ok: false, why: 'The Spark has done enough this hour. Try later.' };
+  }
+  const sinceGlobal = now - lastSummon;
+  if (sinceGlobal < SUMMON.globalMs) {
+    return { ok: false, why: 'Still recovering from the last operation.',
+             retryInSec: Math.ceil((SUMMON.globalMs - sinceGlobal) / 1000) };
+  }
+  const sinceIp = now - (seenIps.get(ip) ?? -Infinity);
+  if (sinceIp < SUMMON.perIpMs) {
+    return { ok: false, why: 'You have already summoned it recently.',
+             retryInSec: Math.ceil((SUMMON.perIpMs - sinceIp) / 1000) };
+  }
+  return { ok: true };
+}
+
+// Trust the proxy header only for the leftmost hop; Railway sits behind one.
+const clientIp = (req) =>
+  (req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
+  req.socket.remoteAddress || 'unknown';
+
+// Periodically forget idle visitors so the map cannot grow without bound.
+setInterval(() => {
+  const cutoff = Date.now() - SUMMON.perIpMs * 4;
+  for (const [ip, t] of seenIps) if (t < cutoff) seenIps.delete(ip);
+}, 10 * 60_000).unref?.();
 
 // ------------------------------------------------------------- routing ----
 
@@ -143,6 +226,23 @@ const send = (res, code, type, body, extra = {}) => {
   res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', ...extra });
   res.end(body);
 };
+
+// The browser recomputes the stylesheet with the very same modules the server
+// uses, so the clamps and the contrast floor have exactly one implementation.
+// Only these files are reachable -- it is an allowlist, not a directory server.
+const CLIENT_MODULES = new Set(['genome.js', 'ascii.js', 'content.js', 'render.js',
+  'lumens.js', 'client.js']);
+
+function serveModule(res, name) {
+  if (!CLIENT_MODULES.has(name)) return send(res, 404, 'text/plain', 'not found');
+  try {
+    const body = fs.readFileSync(path.join(SRC_DIR, name), 'utf8');
+    return send(res, 200, 'text/javascript; charset=utf-8', body,
+      { 'Cache-Control': 'public, max-age=300' });
+  } catch {
+    return send(res, 404, 'text/plain', 'not found');
+  }
+}
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -179,10 +279,50 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, 'application/json', JSON.stringify(out, null, 2));
       }
 
+      // Live channel. Everything the client needs to re-render itself arrives
+      // here; without it the page is simply static until the next reload.
+      case '/api/stream': {
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+          'X-Accel-Buffering': 'no',
+        });
+        res.write(`retry: 4000\n\n`);
+        res.write(`event: genome\ndata: ${JSON.stringify(publicState())}\n\n`);
+        clients.add(res);
+        // Proxies drop idle connections; a comment frame every 25s is cheaper
+        // than letting the browser reconnect over and over.
+        const beat = setInterval(() => { try { res.write(': beat\n\n'); } catch {} }, 25_000);
+        req.on('close', () => { clearInterval(beat); clients.delete(res); });
+        return;
+      }
+
+      case '/api/summon': {
+        const ip = clientIp(req);
+        const verdict = summonVerdict(ip);
+        if (!verdict.ok) {
+          return send(res, verdict.busy ? 409 : 429, 'application/json', JSON.stringify(verdict));
+        }
+        lastSummon = Date.now();
+        summonTimes.push(lastSummon);
+        seenIps.set(ip, lastSummon);
+        // Answer immediately and let the operation play out over the stream --
+        // the model takes 20-40s and no browser should hold a request open for
+        // that just to learn what it already sees live.
+        send(res, 202, 'application/json', JSON.stringify({ ok: true, watch: '/api/stream' }));
+        operate('summon').catch((e) => console.error('[summon]', e));
+        return;
+      }
+
+      case '/client.js':
+        return serveModule(res, 'client.js');
+
       case '/robots.txt':
         return send(res, 200, 'text/plain', 'User-agent: *\nAllow: /\n');
 
       default:
+        if (route.startsWith('/js/')) return serveModule(res, route.slice(4));
         return send(res, 404, 'text/html; charset=utf-8', notFound(state));
     }
   } catch (e) {

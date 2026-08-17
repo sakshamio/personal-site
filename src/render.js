@@ -68,6 +68,10 @@ export function stylesheet(g) {
   --seam:${g.seamAngle}deg;
 }
 *,*::before,*::after{box-sizing:border-box}
+/* An author display rule outranks the UA's [hidden]{display:none}, so .summon
+   and .preview showed before any script ran -- meaning a no-JS visitor got a
+   dead button. Restore the attribute's authority explicitly. */
+[hidden]{display:none !important}
 html{-webkit-text-size-adjust:100%}
 body{margin:0; background:var(--accent); color:var(--ink);
   font-family:${MONO}; font-size:15px; line-height:1.62; overflow-x:hidden;}
@@ -297,7 +301,40 @@ footer a{color:var(--accent)}
   .jobhead .when{margin-left:0; width:100%}
   table.log{display:block; overflow-x:auto; white-space:nowrap}
 }
+/* When the genome changes the whole stylesheet is swapped, so declaring the
+   transition here makes every live mutation a dissolve rather than a jump. */
+@media (prefers-reduced-motion:no-preference){
+  body,.rail,.stage,.plate,.panel,.entry,.spec,h1,h2,h3,p,a,.chip,.kicker,.num,
+  pre.bust,pre.motif,footer,td,th,.pill,.btn,.railfoot,.bustcap,hr.hr{
+    transition:color .75s ease, background-color .75s ease, border-color .75s ease,
+      opacity .45s ease, letter-spacing .5s ease}
+}
 @media (prefers-reduced-motion:reduce){.pulse{animation:none}}
+
+/* ------------------------------------------------------- interactive ---- */
+.summon{display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin-top:26px}
+.summon .btn{margin-top:0}
+.summon .btn[disabled]{opacity:.4; pointer-events:none}
+.summonmsg{font-size:11px; letter-spacing:1.8px; text-transform:uppercase; color:var(--muted)}
+.think{margin-top:22px; border-left:2px solid transparent; padding:0 0 0 16px;
+  font-size:12.5px; color:var(--muted); line-height:1.65; max-height:0; overflow:hidden;
+  white-space:pre-wrap; transition:max-height .5s ease, padding .5s ease}
+.think.open{max-height:340px; overflow-y:auto; padding:4px 0 4px 16px;
+  border-left-color:var(--hairline)}
+.think .answer{color:var(--ink)}
+.knobs{display:grid; grid-template-columns:repeat(auto-fit,minmax(226px,1fr));
+  gap:14px 30px; margin-top:20px}
+.knob{display:grid; gap:5px}
+.knob label{font-size:9px; letter-spacing:2.4px; text-transform:uppercase; color:var(--accent);
+  display:flex; justify-content:space-between; gap:10px}
+.knob label b{color:var(--muted); font-weight:400; letter-spacing:1px}
+.knob input[type=range]{width:100%; accent-color:var(--accent); height:18px}
+.knob select,.knob input[type=checkbox]{accent-color:var(--accent); font:inherit;
+  font-size:12px; color:var(--ink); background:var(--paper);
+  border:1px solid var(--hairline); padding:5px 8px; border-radius:var(--radius)}
+.knob input[type=checkbox]{width:18px; height:18px; padding:0; justify-self:start}
+.preview{display:inline-block; margin-left:10px; font-size:9px; letter-spacing:2.4px;
+  text-transform:uppercase; color:var(--accent2)}
 `.trim();
 }
 
@@ -343,11 +380,11 @@ function rail(state, path) {
   </div>
 
   <div class="railfoot">
-    <div class="row"><span><span class="pulse${alive ? '' : ' off'}"></span>Spark</span><b>${alive ? 'Reachable' : 'Down'}</b></div>
-    <div class="row"><span>Revision</span><b>${g.rev}</b></div>
-    <div class="row"><span>Last op</span><b>${esc(ago(g.at))}</b></div>
-    <div class="row"><span>Next in</span><b>${mins === null ? '&#8212;' : `${mins}m`}</b></div>
-    <div class="row"><span>Surgeon</span><b>${esc(g.by)}</b></div>
+    <div class="row"><span><span class="pulse${alive ? '' : ' off'}" data-vital="pulse"></span>Spark</span><b data-vital="spark">${alive ? 'Reachable' : 'Down'}</b></div>
+    <div class="row"><span>Revision</span><b data-vital="rev">${g.rev}</b></div>
+    <div class="row"><span>Last op</span><b data-vital="last">${esc(ago(g.at))}</b></div>
+    <div class="row"><span>Next in</span><b data-vital="next">${mins === null ? '&#8212;' : `${mins}m`}</b></div>
+    <div class="row"><span>Surgeon</span><b data-vital="surgeon">${esc(g.by)}</b></div>
   </div>
 </aside>`;
 }
@@ -366,7 +403,7 @@ export function page({ g, state, path, title, body }) {
 <meta property="og:type" content="website">
 <meta name="theme-color" content="${palette(g).accent}">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#129513;</text></svg>">
-<style>${stylesheet(g)}</style>
+<style id="genome-css">${stylesheet(g)}</style>
 </head>
 <body>
 <div class="shell">
@@ -383,6 +420,7 @@ ${body}
 </footer>
 </main>
 </div>
+<script type="module" src="/client.js"></script>
 </body>
 </html>`;
 }
@@ -394,8 +432,8 @@ export function bustBlock(g) {
   return `<div class="plate heroart">
   <div class="seam"></div>
   <div class="bustbox" style="height:${(rows * 1.34).toFixed(2)}em">
-    <pre class="bust" aria-hidden="true">${esc(art)}</pre>
+    <pre class="bust" id="bust" data-bust="${esc(b.id)}" aria-hidden="true">${esc(art)}</pre>
   </div>
-  <div class="bustcap">${esc(b.name)} &mdash; ${esc(b.caption)}</div>
+  <div class="bustcap" id="bustcap">${esc(b.name)} &mdash; ${esc(b.caption)}</div>
 </div>`;
 }

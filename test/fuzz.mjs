@@ -48,7 +48,16 @@ for (const [i, h] of HOSTILE.entries()) {
   const state = { genome, history: [{ rev: 1, at: new Date().toISOString(), by: 'test', changed: ['sat'], note: genome.note }], alive: true, nextAt: Date.now() + 1e6 };
   for (const [name, fn] of [['home', home], ['works', works], ['dossier', dossier], ['lab', lab]]) {
     const html = fn(state);
-    const bodyHtml = html.slice(html.indexOf('</style>'));
+    let bodyHtml = html.slice(html.indexOf('</style>'));
+    // Exactly one script may exist and it must be the module loader, byte for
+    // byte. Allowing <script> into the tag allowlist instead would gut the
+    // assertion -- an injected one would then pass. Verify it, then remove it
+    // so the scan below can still forbid the tag outright.
+    const SCRIPT = '<script type="module" src="/client.js"></script>';
+    const scripts = bodyHtml.match(/<script[^>]*>/g) || [];
+    check(scripts.length === 1, `#${i} ${name}: expected exactly 1 script, found ${scripts.length}`);
+    check(bodyHtml.includes(SCRIPT), `#${i} ${name}: the script tag is not the expected loader`);
+    bodyHtml = bodyHtml.replace(SCRIPT, '');
     // The strong assertion: enumerate every tag the rendered body contains and
     // require it to be one the templates themselves emit. Model-authored text
     // cannot introduce a tag at all -- not <script>, not <img onerror>, not a
@@ -57,7 +66,8 @@ for (const [i, h] of HOSTILE.entries()) {
     // text is inert, and banning it would only ban prose.
     const TAGS = new Set(['html', 'head', 'meta', 'title', 'link', 'style', 'body', 'div',
       'nav', 'span', 'a', 'section', 'h1', 'h2', 'h3', 'p', 'ul', 'li', 'pre', 'article',
-      'footer', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'b', 'aside', 'main', 'hr']);
+      'footer', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'b', 'aside', 'main', 'hr',
+      'button']);
     for (const m of bodyHtml.matchAll(/<\/?([a-zA-Z][a-zA-Z0-9]*)/g)) {
       check(TAGS.has(m[1].toLowerCase()), `#${i} ${name}: unexpected tag <${m[1]}> in body`);
     }
