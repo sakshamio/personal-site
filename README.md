@@ -68,6 +68,37 @@ exactly one implementation rather than two that can drift.
 throttled on three axes: per visitor, a global floor between jobs, and a hard
 hourly ceiling. Every refusal is a normal explained state in the UI.
 
+## The explainers
+
+Each project has an interactive page at `/works/<id>` built around live
+simulations rather than diagrams of simulations:
+
+- **hpc-sim** — FCFS and EASY-backfill run side by side on one job stream, with
+  the head job's *reservation* drawn, so you can see that backfill only jumps a
+  job ahead when it provably cannot delay the promise already made.
+- **immortal-daemon** — orders move through the saga while you break things,
+  and the invariant oracle re-evaluates live; a passive operator accumulates
+  violations a competent one prevents. A second scene forks a snapshot into a
+  GRPO group and shows the group-relative advantages.
+- **modernbert** — a Matryoshka spectrum against an ordinary one, cut at any
+  width, and the real training budget to scale.
+- **populace** — the amplification curve `e^(1/(1+A))`, and a live cascade on a
+  spatial graph with the ranked channel switchable.
+
+**These are illustrations of mechanisms, not reproductions of results.** Every
+*figure* quoted comes from the project it describes; every *simulation* runs in
+your browser at a scale that fits there, and is labelled as such. The
+distinction matters most on the encoder page, where stage-1 is still training —
+so there are deliberately no retrieval scores anywhere on it.
+
+Two notes on the Populace cascade, since a toy contagion is easy to get wrong.
+It uses heterogeneous adoption thresholds, because one uniform threshold makes
+the transition a knife edge that flips between 0% and 100% on a hair. And the
+seeding is independent of the platforms toggle, so switching channels is a
+paired comparison from identical initial conditions. It reproduces the
+*structure* the project measured — both channels fail below a seed, both
+succeed above another, and in the band between them the ranked feed decides it.
+
 ## The busts
 
 Not drawn by hand. [`tools/carve.py`](tools/carve.py) converts open-access
@@ -111,6 +142,7 @@ node test/fuzz.mjs        # the safety proof
 | `/` | Gallery — hero bust, vitals, the collection |
 | `/works` | The four projects in full |
 | `/dossier` | Resume (`/resume` redirects here) |
+| `/works/<id>` | Interactive explainer for one project |
 | `/lab` | The operation: contrast audit, surgical record, live genome |
 | `/api/genome` | Current genome + history as JSON |
 | `/api/stream` | SSE: genome changes, operation start, streamed model deltas |
@@ -130,6 +162,9 @@ src/
   client.js    the interactive layer; served to the browser as a module
   ascii.js     generated — do not edit by hand
   lumens.js    generated — per-cell luminance for pointer relighting
+  explainers.js  copy and control definitions for the project pages
+  viz-common.js  scene harness: palette, canvas, loop, reduced motion
+  viz-*.js       one module per project, exporting named scenes
 tools/carve.py the bust converter
 test/fuzz.mjs  the safety proof
 ```

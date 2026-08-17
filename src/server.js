@@ -7,7 +7,8 @@ const SRC_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 import { DEFAULT_GENOME, applyProposal, reflexProposal } from './genome.js';
 import * as monster from './monster.js';
-import { home, works, dossier, lab, notFound } from './pages.js';
+import { home, works, dossier, lab, project, notFound } from './pages.js';
+import { PROJECTS } from './content.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const PERIOD_MS = Number(process.env.MUTATE_INTERVAL_MS || 3_600_000); // one hour
@@ -231,14 +232,18 @@ const send = (res, code, type, body, extra = {}) => {
 // uses, so the clamps and the contrast floor have exactly one implementation.
 // Only these files are reachable -- it is an allowlist, not a directory server.
 const CLIENT_MODULES = new Set(['genome.js', 'ascii.js', 'content.js', 'render.js',
-  'lumens.js', 'client.js']);
+  'lumens.js', 'client.js', 'viz-common.js', 'viz-hpc-sim.js', 'viz-immortal-daemon.js',
+  'viz-modernbert.js', 'viz-populace.js']);
 
 function serveModule(res, name) {
   if (!CLIENT_MODULES.has(name)) return send(res, 404, 'text/plain', 'not found');
   try {
     const body = fs.readFileSync(path.join(SRC_DIR, name), 'utf8');
+    // Revalidate rather than cache outright. These modules are small, and a
+    // stale one after a deploy is a client running against HTML it was not
+    // written for -- a much worse trade than one conditional request.
     return send(res, 200, 'text/javascript; charset=utf-8', body,
-      { 'Cache-Control': 'public, max-age=300' });
+      { 'Cache-Control': 'no-cache' });
   } catch {
     return send(res, 404, 'text/plain', 'not found');
   }
@@ -321,9 +326,14 @@ const server = http.createServer(async (req, res) => {
       case '/robots.txt':
         return send(res, 200, 'text/plain', 'User-agent: *\nAllow: /\n');
 
-      default:
+      default: {
         if (route.startsWith('/js/')) return serveModule(res, route.slice(4));
+        if (route.startsWith('/works/')) {
+          const p = PROJECTS.find((q) => q.id === route.slice('/works/'.length));
+          if (p) return send(res, 200, 'text/html; charset=utf-8', project(state, p));
+        }
         return send(res, 404, 'text/html; charset=utf-8', notFound(state));
+      }
     }
   } catch (e) {
     console.error('[http]', route, e);

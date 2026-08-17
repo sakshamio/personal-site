@@ -2,6 +2,7 @@ import { esc, page, bustBlock, ago } from './render.js';
 import { MOTIFS } from './ascii.js';
 import { ME, INTRO, PROJECTS, RESUME } from './content.js';
 import { palette, SCHEMA } from './genome.js';
+import { explainerFor } from './explainers.js';
 
 const n2 = (i) => String(i + 1).padStart(2, '0');
 
@@ -39,7 +40,7 @@ export function home(state) {
   <span class="kicker">The collection</span>
   <h2>Four things that run</h2>
   <div class="index">
-    ${PROJECTS.map((p, i) => `<a class="entry" href="/works">
+    ${PROJECTS.map((p, i) => `<a class="entry" href="/works/${esc(p.id)}">
       <span class="num">${n2(i)}</span>
       <div>
         <h3>${esc(p.name)}</h3>
@@ -74,7 +75,8 @@ export function works(state) {
         ${p.facts.map(([k, v]) => `<li><b>${esc(k)}</b><span>${esc(v)}</span></li>`).join('\n        ')}
       </ul>
       ${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
-      <a class="btn" href="${esc(p.url)}" rel="noopener">View source</a>
+      <a class="btn" href="/works/${esc(p.id)}">Interactive explainer</a>
+      <a class="btn" href="${esc(p.url)}" rel="noopener" style="margin-left:10px">View source</a>
     </div>
   </article>`).join('\n  ')}
 </section>`;
@@ -211,4 +213,82 @@ export function notFound(state) {
   <a class="btn" href="/">Back to the gallery</a>
 </section>`;
   return page({ g, state, path: '/404', title: `Not found — ${ME.name}`, body });
+}
+
+
+// ------------------------------------------------------------- explainer ---
+
+function control(c) {
+  const id = `c-${c.key}`;
+  if (c.type === 'button') {
+    return `<button class="btn ctl" data-control="${esc(c.key)}" type="button">${esc(c.label)}</button>`;
+  }
+  if (c.type === 'checkbox') {
+    return `<label class="control check"><input type="checkbox" data-control="${esc(c.key)}" id="${id}"${c.value ? ' checked' : ''}>
+      <span>${esc(c.label)}</span></label>`;
+  }
+  if (c.type === 'select') {
+    return `<label class="control"><span>${esc(c.label)}</span>
+      <select data-control="${esc(c.key)}" id="${id}">${c.options.map(([v, t]) =>
+        `<option value="${esc(v)}"${v === c.value ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+  }
+  return `<label class="control"><span>${esc(c.label)} <b data-readout></b></span>
+    <input type="range" data-control="${esc(c.key)}" id="${id}" min="${c.min}" max="${c.max}" step="${c.step}" value="${c.value}"></label>`;
+}
+
+export function project(state, p) {
+  const g = state.genome;
+  const x = explainerFor(p.id);
+  const i = PROJECTS.indexOf(p);
+
+  const scenes = (x?.scenes || []).map((sc) => `
+  <section class="scene" data-scene="${esc(sc.id)}" data-project="${esc(p.id)}">
+    <h3>${esc(sc.title)}</h3>
+    <p class="scenecap">${sc.caption}</p>
+    <div class="stagewrap">
+      <canvas data-canvas="${esc(sc.id)}" role="img"
+        aria-label="${esc(sc.title)} — an animated diagram; the same information is in the surrounding text."></canvas>
+      <noscript><p class="note">This diagram animates with JavaScript enabled. Everything it shows is described above.</p></noscript>
+    </div>
+    <div class="controls">${(sc.controls || []).map(control).join('\n      ')}</div>
+    <div class="readouts" data-readouts="${esc(sc.id)}"></div>
+    ${sc.note ? `<p class="note">${sc.note}</p>` : ''}
+  </section>`).join('\n');
+
+  const body = `
+<section>
+  <span class="kicker">${esc(x?.kicker || 'Explainer')}</span>
+  <h1>${esc(x?.title || p.name)}</h1>
+  <p class="lede" style="margin-top:24px">${esc(x?.lede || p.blurb)}</p>
+  <p class="small muted" style="margin-top:18px">${esc(p.name)} &middot; ${esc(p.tag)}</p>
+  <a class="btn" href="${esc(p.url)}" rel="noopener">View source</a>
+  <a class="btn" href="/works" style="margin-left:10px">All works</a>
+</section>
+
+<hr class="hr">
+${scenes}
+
+<hr class="hr">
+
+<section>
+  <span class="kicker">What it is</span>
+  <h2>${esc(p.name)}</h2>
+  <p class="muted" style="margin-top:16px">${esc(p.detail)}</p>
+  <ul class="facts">
+    ${p.facts.map(([k, v]) => `<li><b>${esc(k)}</b><span>${esc(v)}</span></li>`).join('\n    ')}
+  </ul>
+  ${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
+</section>
+
+<section style="margin-top:44px">
+  <span class="kicker">Next</span>
+  <div class="index">
+    ${PROJECTS.filter((q) => q.id !== p.id).map((q) => `<a class="entry" href="/works/${esc(q.id)}">
+      <span class="num">${n2(PROJECTS.indexOf(q))}</span>
+      <div><h3>${esc(q.name)}</h3><p>${esc(q.blurb)}</p></div>
+    </a>`).join('\n    ')}
+  </div>
+</section>`;
+
+  return page({ g, state, path: '/works', title: `${x?.title || p.name} — ${ME.name}`, body });
 }

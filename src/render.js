@@ -311,6 +311,33 @@ footer a{color:var(--accent)}
 }
 @media (prefers-reduced-motion:reduce){.pulse{animation:none}}
 
+/* ---------------------------------------------------------- explainer ---- */
+.scene{margin:52px 0 0; padding-top:34px; border-top:1px solid var(--hairline)}
+.scene:first-of-type{border-top:none}
+.scenecap{font-size:14px; color:var(--muted); max-width:74ch; margin:14px 0 22px; line-height:1.7}
+.scenecap em{color:var(--ink); font-style:italic}
+.stagewrap{position:relative; border:1px solid var(--hairline); border-radius:var(--radius);
+  background:var(--wash); overflow:hidden}
+.stagewrap canvas{display:block; width:100%; height:auto}
+.controls{display:flex; flex-wrap:wrap; gap:14px 26px; align-items:end; margin-top:20px}
+.control{display:grid; gap:6px; font-size:9px; letter-spacing:2.2px; text-transform:uppercase;
+  color:var(--accent); min-width:150px}
+.control span{display:flex; gap:8px; justify-content:space-between}
+.control b{color:var(--muted); font-weight:400; letter-spacing:1px}
+.control input[type=range]{width:100%; accent-color:var(--accent); height:18px}
+.control select{font:inherit; font-size:12px; letter-spacing:0; text-transform:none;
+  color:var(--ink); background:var(--paper); border:1px solid var(--hairline);
+  padding:6px 8px; border-radius:var(--radius)}
+.control.check{display:flex; align-items:center; gap:9px; min-width:0}
+.control.check input{accent-color:var(--accent); width:17px; height:17px}
+.btn.ctl{margin-top:0; cursor:pointer; background:none; font-family:inherit}
+.readouts{display:flex; flex-wrap:wrap; gap:10px 30px; margin-top:20px; min-height:1px}
+.stat{display:grid; gap:3px}
+.stat b{font-family:var(--display); font-size:clamp(20px,2.4vw,30px); color:var(--accent);
+  font-weight:400; line-height:1}
+.stat span{font-size:9px; letter-spacing:2.2px; text-transform:uppercase; color:var(--muted)}
+.stat.bad b{color:var(--accent2)}
+
 /* ------------------------------------------------------- interactive ---- */
 .summon{display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin-top:26px}
 .summon .btn{margin-top:0}

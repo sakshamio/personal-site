@@ -33,6 +33,54 @@ function paint(g) {
     json.textContent = JSON.stringify(
       Object.fromEntries(Object.keys(SCHEMA).map((k) => [k, g[k]])), null, 2);
   }
+  // Canvas scenes cannot inherit CSS custom properties, so they are told to
+  // re-read the palette whenever the page restyles itself.
+  dispatchEvent(new CustomEvent('genome:applied', { detail: g }));
+}
+
+// ---------------------------------------------------------------- scenes ---
+
+// Explainer diagrams are loaded only on the page that shows them, and only
+// after the rest of the page is interactive.
+async function armScenes() {
+  const els = [...document.querySelectorAll('[data-scene]')];
+  if (!els.length) return;
+  const byProject = new Map();
+  for (const el of els) {
+    const id = el.dataset.project;
+    if (!byProject.has(id)) byProject.set(id, []);
+    byProject.get(id).push(el);
+  }
+  // A scene that fails must say so. Swallowing the error leaves a blank canvas
+  // that looks like a design choice, and hides the fault from whoever is
+  // looking at the page -- including me.
+  const fail = (el, err) => {
+    console.warn('[client] scene failed', err);
+    const wrap = el.querySelector('.stagewrap');
+    if (wrap) wrap.innerHTML =
+      `<p class="note" style="margin:18px">This diagram could not start: ${escape_(err?.message || err)}. ` +
+      `Everything it shows is described above.</p>`;
+  };
+
+  for (const [projectId, sceneEls] of byProject) {
+    let mod;
+    try {
+      mod = await import(`/js/viz-${projectId}.js`);
+    } catch (err) {
+      for (const el of sceneEls) fail(el, err);
+      continue;
+    }
+    for (const el of sceneEls) {
+      try {
+        const canvas = el.querySelector('canvas');
+        const fn = mod.scenes?.[el.dataset.scene];
+        if (!fn) throw new Error(`no scene "${el.dataset.scene}"`);
+        if (canvas) fn(el, canvas);
+      } catch (err) {
+        fail(el, err);
+      }
+    }
+  }
 }
 
 function paintBust(g) {
@@ -399,6 +447,7 @@ try {
   armRelighting();
   armSummon();
   armKeys();
+  armScenes();
   connect();
   document.documentElement.dataset.live = 'on';
 } catch (err) {
