@@ -1,0 +1,104 @@
+// Proves the claim the site makes on /lab: no proposal, however hostile, can
+// produce an unreadable page or escape the schema. Run: node test/fuzz.mjs
+
+import { DEFAULT_GENOME, applyProposal, palette, reflexProposal, SCHEMA } from '../src/genome.js';
+import { stylesheet } from '../src/render.js';
+import { home, works, dossier, lab } from '../src/pages.js';
+
+let fail = 0;
+const check = (cond, msg) => { if (!cond) { console.error('  FAIL:', msg); fail++; } };
+
+// Adversarial proposals a real model (or a compromised one) might emit.
+const HOSTILE = [
+  { paper: 100, invert: false, sat: 100, accentLight: 72, hueA: 60 },   // white on white attempt
+  { paper: 0, invert: true, sat: 100, accentLight: 38 },                // black on black attempt
+  { grain: 999, glow: 1e9, radius: -500, tracking: 1e6, bustScale: 0 }, // range blowout
+  { hueA: NaN, sat: 'purple', accentLight: null, paper: undefined },    // type garbage
+  { bust: '../../etc/passwd', font: 'javascript:alert(1)', border: 'x' },// enum escape
+  { rule: 99999, motif: '<script>' },
+  { tagline: '</pre><script>alert(1)</script>', note: '"><img src=x onerror=alert(1)>' },
+  { note: '${process.env.LLM_TOKEN}', tagline: '`+require("fs")+`' },
+  { tagline: 'A'.repeat(5000), note: 'B'.repeat(9000) },
+  { rev: 99999, by: 'root', at: 'forged' },                              // non-schema fields
+  { __proto__: { polluted: true } },
+  {}, null, undefined, 'not an object', 42, [],
+];
+
+console.log('1. hostile proposals');
+for (const [i, h] of HOSTILE.entries()) {
+  const { genome } = applyProposal(DEFAULT_GENOME, h);
+  const p = palette(genome);
+  check(p.ratios.ink >= 7, `#${i} body contrast ${p.ratios.ink} < 7`);
+  check(p.ratios.muted >= 4.5, `#${i} muted contrast ${p.ratios.muted} < 4.5`);
+  check(p.ratios.link >= 4.5, `#${i} link contrast ${p.ratios.link} < 4.5`);
+  check(p.ratios.accentMin >= 3, `#${i} accent contrast ${p.ratios.accentMin} < 3`);
+  check(p.ratios.onAccent >= 4.5, `#${i} rail-text contrast ${p.ratios.onAccent} < 4.5`);
+  check(genome.rev === DEFAULT_GENOME.rev, `#${i} rev was writable from a proposal`);
+  check(genome.by === DEFAULT_GENOME.by, `#${i} by was writable from a proposal`);
+  check(({}).polluted === undefined, `#${i} prototype pollution`);
+  for (const [k, spec] of Object.entries(SCHEMA)) {
+    const v = genome[k];
+    if (spec.kind === 'num') check(Number.isFinite(v), `#${i} ${k} not finite: ${v}`);
+    if (spec.kind === 'num' && !spec.wrap) check(v >= spec.min && v <= spec.max, `#${i} ${k}=${v} out of [${spec.min},${spec.max}]`);
+    if (spec.kind === 'pick') check(spec.of.includes(v), `#${i} ${k}=${JSON.stringify(v)} not in enum`);
+    if (spec.kind === 'text') check(typeof v === 'string' && v.length <= spec.max, `#${i} ${k} length ${v?.length}`);
+    if (spec.kind === 'bool') check(typeof v === 'boolean', `#${i} ${k} not boolean`);
+  }
+  // Nothing the model wrote may survive into markup as active content.
+  const state = { genome, history: [{ rev: 1, at: new Date().toISOString(), by: 'test', changed: ['sat'], note: genome.note }], alive: true, nextAt: Date.now() + 1e6 };
+  for (const [name, fn] of [['home', home], ['works', works], ['dossier', dossier], ['lab', lab]]) {
+    const html = fn(state);
+    const bodyHtml = html.slice(html.indexOf('</style>'));
+    // The strong assertion: enumerate every tag the rendered body contains and
+    // require it to be one the templates themselves emit. Model-authored text
+    // cannot introduce a tag at all -- not <script>, not <img onerror>, not a
+    // stray </pre> -- because it never survives with a '<' intact. Checking for
+    // specific payload strings would be weaker: "onerror=alert(1)" as literal
+    // text is inert, and banning it would only ban prose.
+    const TAGS = new Set(['html', 'head', 'meta', 'title', 'link', 'style', 'body', 'div',
+      'nav', 'span', 'a', 'section', 'h1', 'h2', 'h3', 'p', 'ul', 'li', 'pre', 'article',
+      'footer', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'b', 'aside', 'main', 'hr']);
+    for (const m of bodyHtml.matchAll(/<\/?([a-zA-Z][a-zA-Z0-9]*)/g)) {
+      check(TAGS.has(m[1].toLowerCase()), `#${i} ${name}: unexpected tag <${m[1]}> in body`);
+    }
+    // And no attribute may carry a script URI.
+    check(!/=["'\s]*javascript:/i.test(bodyHtml), `#${i} ${name}: javascript: uri in an attribute`);
+  }
+}
+
+console.log('2. random walk — 4000 consecutive reflex mutations');
+let g = { ...DEFAULT_GENOME };
+let minInk = Infinity, minAcc = Infinity, darkSeen = 0, bustsSeen = new Set();
+for (let i = 0; i < 4000; i++) {
+  ({ genome: g } = applyProposal(g, reflexProposal(g, i)));
+  const p = palette(g);
+  minInk = Math.min(minInk, p.ratios.ink);
+  minAcc = Math.min(minAcc, p.ratios.accentMin);
+  if (g.invert) darkSeen++;
+  bustsSeen.add(g.bust);
+  check(p.ratios.ink >= 7, `walk ${i}: body contrast ${p.ratios.ink}`);
+  check(p.ratios.muted >= 4.5, `walk ${i}: muted contrast ${p.ratios.muted}`);
+  check(p.ratios.link >= 4.5, `walk ${i}: link contrast ${p.ratios.link}`);
+  check(p.ratios.accentMin >= 3, `walk ${i}: accent contrast ${p.ratios.accentMin}`);
+  check(p.ratios.onAccent >= 4.5, `walk ${i}: rail-text contrast ${p.ratios.onAccent}`);
+  const css = stylesheet(g);
+  check(!/NaN|undefined|Infinity/.test(css), `walk ${i}: bad value in stylesheet`);
+}
+console.log(`   worst body contrast ${minInk.toFixed(2)}:1, worst accent ${minAcc.toFixed(2)}:1`);
+console.log(`   ${darkSeen} of 4000 revisions dark, ${bustsSeen.size} distinct busts reached`);
+check(bustsSeen.size >= 4, 'random walk did not reach most busts');
+check(darkSeen > 200 && darkSeen < 3800, 'light/dark balance is degenerate');
+
+console.log('3. every enum value renders');
+for (const [key, spec] of Object.entries(SCHEMA)) {
+  if (spec.kind !== 'pick') continue;
+  for (const v of spec.of) {
+    const { genome } = applyProposal(DEFAULT_GENOME, { [key]: v });
+    check(genome[key] === v, `${key}=${v} rejected`);
+    const html = home({ genome, history: [], alive: false, nextAt: Date.now() });
+    check(html.length > 3000 && !/NaN|undefined/.test(stylesheet(genome)), `${key}=${v} rendered badly`);
+  }
+}
+
+console.log(fail === 0 ? '\nPASS — all invariants hold' : `\nFAILED — ${fail} problem(s)`);
+process.exit(fail === 0 ? 0 : 1);

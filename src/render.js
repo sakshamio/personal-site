@@ -1,0 +1,401 @@
+// Rendering. Every visual decision reads from the genome; nothing here decides
+// a colour on its own. That is what makes the hourly operation visible.
+//
+// The system is a duotone editorial layout: a solid rail of the accent colour
+// down the left, a paper stage to the right, engraved display serif in caps for
+// headings, uppercase monospace for every label, hairline rules everywhere else
+// and crop marks at the trim. Because it is built from exactly two colours, the
+// model can swing the hue right around the wheel each hour and the page stays
+// coherent -- which a four-accent scheme does not.
+
+import { palette } from './genome.js';
+import { RULES, bustById } from './ascii.js';
+import { ME } from './content.js';
+
+export const esc = (s) => String(s)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+const MONO = `ui-monospace, "SF Mono", "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace`;
+
+// The display face is the loudest thing the model can change short of the hue.
+const DISPLAY = {
+  serif: `"Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif`,
+  grotesk: `"Helvetica Neue", Inter, system-ui, -apple-system, "Segoe UI", Arial, sans-serif`,
+  mono: MONO,
+};
+
+const FRAMES = {
+  hairline: '1px solid var(--hairline)',
+  double: '3px double var(--hairline)',
+  thick: '2px solid var(--accent)',
+  dashed: '1px dashed var(--hairline)',
+  bracket: '1px solid var(--hairline)',
+};
+
+function washLayer(g, p) {
+  switch (g.motif) {
+    case 'grid':
+      return `background-image:
+        linear-gradient(${p.wash} 1px, transparent 1px),
+        linear-gradient(90deg, ${p.wash} 1px, transparent 1px);
+        background-size:52px 52px;`;
+    case 'dots':
+      return `background-image:radial-gradient(${p.wash} 1.5px, transparent 1.6px);
+        background-size:22px 22px;`;
+    case 'diagonal':
+      return `background-image:repeating-linear-gradient(${g.seamAngle}deg,
+        ${p.wash} 0 2px, transparent 2px 22px);`;
+    case 'columns':
+      return `background-image:repeating-linear-gradient(90deg,
+        ${p.wash} 0 2px, transparent 2px 78px);`;
+    default:
+      return '';
+  }
+}
+
+export function stylesheet(g) {
+  const p = palette(g);
+  const frame = FRAMES[g.border] || FRAMES.hairline;
+  return `
+:root{
+  --paper:${p.paper}; --accent:${p.accent}; --accent2:${p.accent2};
+  --ink:${p.ink}; --muted:${p.muted}; --link:${p.link};
+  --on-accent:${p.onAccent}; --marble:${p.marble};
+  --hairline:${p.hairline}; --wash:${p.wash};
+  --radius:${g.radius}px; --glow:${g.glow}px; --tracking:${g.tracking}px;
+  --display:${DISPLAY[g.font] || DISPLAY.serif};
+  --seam:${g.seamAngle}deg;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0; background:var(--accent); color:var(--ink);
+  font-family:${MONO}; font-size:15px; line-height:1.62; overflow-x:hidden;}
+
+/* ------------------------------------------------------------- shell ----- */
+.shell{display:grid; grid-template-columns:284px minmax(0,1fr);
+  min-height:100vh; padding:14px; gap:0; position:relative}
+/* Crop marks, the way a printed plate is trimmed. */
+.shell::before,.shell::after{content:""; position:fixed; width:16px; height:16px;
+  border:1px solid var(--on-accent); opacity:.55; pointer-events:none; z-index:9}
+.shell::before{top:7px; left:7px; border-right:0; border-bottom:0}
+.shell::after{bottom:7px; right:7px; border-left:0; border-top:0}
+
+/* -------------------------------------------------------------- rail ----- */
+.rail{position:sticky; top:14px; align-self:start; height:calc(100vh - 28px);
+  display:flex; flex-direction:column; gap:26px; padding:22px 22px 18px;
+  color:var(--on-accent); overflow-y:auto}
+.brand{padding:2px 0 0}
+.brand .mark{font-family:var(--display); font-size:27px; line-height:1.02;
+  text-transform:uppercase; letter-spacing:var(--tracking); display:block}
+.brand .sub{font-size:9.5px; letter-spacing:3px; text-transform:uppercase;
+  opacity:.78; margin-top:9px; display:block}
+/* Section labels: a letter-spaced word over a hairline, not a filled chip.
+   Boxes everywhere made the page read as a spec sheet. */
+.chip{display:block; color:var(--on-accent); opacity:.72; padding:0 0 8px;
+  border-bottom:1px solid var(--on-accent); font-size:9px; letter-spacing:3.4px;
+  text-transform:uppercase}
+.railgroup{display:flex; flex-direction:column; gap:11px}
+.nav{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:2px}
+.nav a{display:flex; align-items:baseline; gap:9px; text-decoration:none;
+  color:var(--on-accent); font-size:11.5px; letter-spacing:2.2px;
+  text-transform:uppercase; padding:6px 0; opacity:.86}
+.nav a .lead{flex:1; border-bottom:1px dotted var(--on-accent); opacity:.4;
+  transform:translateY(-3px)}
+/* Must restate the colour: the global .num rule paints accent2, which is mixed
+   for the paper stage and is effectively invisible against the solid rail. */
+.nav a .num{color:var(--on-accent); opacity:.72; font-size:10.5px}
+.nav a:hover,.nav a.on{opacity:1}
+.nav a.on .lead{opacity:.85}
+.railfoot{margin-top:auto; border-top:1px solid var(--on-accent);
+  padding-top:14px; font-size:10px; letter-spacing:1.5px; text-transform:uppercase;
+  display:flex; flex-direction:column; gap:7px; opacity:.92}
+.railfoot .row{display:flex; justify-content:space-between; gap:10px}
+.railfoot b{font-weight:700}
+.pulse{display:inline-block; width:7px; height:7px; border-radius:50%;
+  background:var(--on-accent); margin-right:6px; vertical-align:middle;
+  animation:beat 2.4s ease-in-out infinite}
+.pulse.off{opacity:.35; animation:none}
+@keyframes beat{0%,100%{opacity:1}50%{opacity:.2}}
+
+/* ------------------------------------------------------------- stage ----- */
+.stage{background:var(--paper); padding:56px 58px 70px; position:relative;
+  overflow:hidden;   /* the hero carving bleeds; the frame does the trimming */
+  ${washLayer(g, p)}}
+/* Press grain. Decorative only, and kept faint -- the model may push it, but
+   the ceiling in SCHEMA is low enough that body text never fights it. */
+.stage::before{content:""; position:absolute; inset:0; pointer-events:none; z-index:0;
+  opacity:${(g.grain * 0.55).toFixed(3)}; mix-blend-mode:${g.invert ? 'screen' : 'multiply'};
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/></filter><rect width='120' height='120' filter='url(%23n)' opacity='.55'/></svg>")}
+${g.scanlines ? `.stage::after{content:""; position:absolute; inset:0; pointer-events:none; z-index:0;
+  background:repeating-linear-gradient(180deg, var(--wash) 0 1px, transparent 1px 5px);}` : ''}
+.stage > *{position:relative; z-index:1}
+hr.hr{border:0; border-top:1px solid var(--hairline); margin:46px 0}
+
+/* -------------------------------------------------------------- type ----- */
+h1,h2,h3{font-family:var(--display); font-weight:400; margin:0;
+  text-transform:uppercase; letter-spacing:var(--tracking); color:var(--accent)}
+/* Scale is the whole composition. A title that merely sits above the text is a
+   document; one that is four times the body size and overlaps the artwork is a
+   poster. */
+h1{font-size:clamp(52px,10.5vw,148px); line-height:.86; letter-spacing:-.01em}
+h2{font-size:clamp(30px,4.6vw,62px); line-height:.96}
+h3{font-size:clamp(21px,2.3vw,31px); line-height:1.06}
+p{margin:0 0 15px; max-width:68ch}
+a{color:var(--link)}
+.lede{font-size:clamp(16px,1.35vw,19px); color:var(--ink); max-width:56ch; line-height:1.72}
+.muted{color:var(--muted)}
+.small{font-size:12.5px}
+/* Floating label: hairline on the left, no box. */
+.kicker{display:inline-block; font-size:9px; letter-spacing:4px;
+  text-transform:uppercase; color:var(--accent); margin-bottom:26px;
+  padding-left:34px; position:relative}
+.kicker::before{content:""; position:absolute; left:0; top:.62em; width:24px;
+  height:1px; background:currentColor; opacity:.7}
+.num{font-family:var(--display); font-size:clamp(28px,3.6vw,52px); line-height:1;
+  color:var(--accent); opacity:.28}
+.rule{color:var(--hairline); overflow:hidden; white-space:nowrap; user-select:none;
+  margin:52px 0 42px; font-size:13px; font-family:${MONO}}
+
+/* -------------------------------------------------------------- hero ----- */
+/* Cinematic rather than columnar: the carving is set large, bled off the right
+   edge of the stage, and the title is allowed to cross it. Nothing is boxed --
+   the artwork is masked into the paper instead of framed on it. */
+/* Both children occupy the SAME grid cell, so they overlap without either one
+   leaving the flow. Absolute positioning did this badly: the artwork stopped
+   contributing height, the section collapsed to its min-height and the carving
+   escaped out of the top of the stage. */
+.hero{display:grid; grid-template-columns:minmax(0,1fr); align-items:center;
+  padding:26px 0 52px}
+.hero > *{grid-area:1 / 1}
+/* Capped, because the caption is the widest child and would otherwise set the
+   plate's width and shove the whole carving off the frame. */
+.heroart{justify-self:end; align-self:center; z-index:0; margin-right:-4%;
+  max-width:min(470px,42vw); pointer-events:none; user-select:none}
+.herotext{z-index:1; max-width:min(680px,60%); align-self:center}
+.herotext h1{mix-blend-mode:${g.invert ? 'screen' : 'multiply'}}
+.plate{position:relative}
+/* The seam: a stitched line the model rotates, kept behind the content.
+   An absolutely positioned box would otherwise paint over its static siblings
+   and drag dashes across every paragraph. */
+.seam{position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:0;
+  border-radius:var(--radius)}
+.seam::before{content:""; position:absolute; left:-25%; right:-25%; top:50%; height:1px;
+  background:repeating-linear-gradient(90deg, var(--accent) 0 8px, transparent 8px 16px);
+  transform:rotate(var(--seam)); opacity:.30}
+.plate > *:not(.seam),.card > *:not(.seam),.panel > *:not(.seam){position:relative; z-index:1}
+
+/* A monospace cell is ~0.6 as wide as it is tall; the <pre> is stretched 1.34x
+   vertically so the carvings keep the proportions of the photographs they came
+   from. The wrapper height is set in em from the real row count so the
+   transform still occupies honest layout space. */
+.bustbox{font-size:calc(11px * ${g.bustScale}); overflow:hidden;
+  /* Feather the carving into the paper so it reads as a lit still rather than
+     a pasted rectangle. Both properties: WebKit still wants the prefix. */
+  -webkit-mask-image:radial-gradient(ellipse 74% 78% at 52% 44%, #000 46%, transparent 86%);
+  mask-image:radial-gradient(ellipse 74% 78% at 52% 44%, #000 46%, transparent 86%)}
+pre.bust{margin:0; color:var(--marble); font-family:${MONO}; font-size:1em;
+  line-height:1; letter-spacing:0; white-space:pre;
+  transform:scaleY(1.34); transform-origin:top center}
+.bustcap{margin-top:16px; color:var(--muted); font-size:9px; letter-spacing:3px;
+  text-transform:uppercase; text-align:right; opacity:.85; max-width:100%; line-height:1.7}
+
+/* ------------------------------------------------------------- index ----- */
+/* An index of works, not a grid of tiles: an oversized numeral, a large title,
+   one hairline between entries and a lot of air. */
+.index{margin-top:8px}
+.entry{display:grid; grid-template-columns:auto minmax(0,1fr); gap:30px;
+  align-items:start; padding:34px 0; border-top:1px solid var(--hairline);
+  text-decoration:none; color:inherit}
+.entry:hover .num{opacity:.7}
+.entry:hover h3{opacity:.72}
+.entry .num{min-width:2.2ch}
+.entry h3{margin-bottom:8px; transition:opacity .18s}
+.entry p{font-size:14px; margin:0; color:var(--muted); max-width:60ch}
+
+/* ---------------------------------------------------------- specimens ---- */
+.spec{border-top:1px solid var(--hairline); padding:52px 0; position:relative;
+  display:grid; grid-template-columns:auto minmax(0,1fr); gap:44px}
+.spec pre.motif{margin:0; color:var(--accent); font-family:${MONO}; font-size:11px;
+  line-height:1.05; white-space:pre; opacity:.30}
+.spec .tag{display:block; font-size:9px; letter-spacing:3.2px; text-transform:uppercase;
+  color:var(--accent2); margin:12px 0 20px}
+.facts{list-style:none; margin:18px 0 0; padding:16px 0 0; display:grid; gap:7px;
+  border-top:1px solid var(--hairline)}
+.facts li{font-size:12.5px; display:grid; grid-template-columns:158px minmax(0,1fr);
+  gap:14px; align-items:baseline}
+.facts b{color:var(--accent); font-weight:400; text-transform:uppercase;
+  letter-spacing:1.6px; font-size:10px}
+.note{margin-top:14px; font-size:12px; color:var(--muted);
+  border-left:2px solid var(--hairline); padding-left:12px; max-width:70ch}
+.btn{display:inline-block; margin-top:18px; font-size:10px; letter-spacing:2.4px;
+  text-transform:uppercase; text-decoration:none; color:var(--accent);
+  border:1px solid var(--accent); padding:9px 16px}
+.btn:hover{background:var(--accent); color:var(--paper)}
+
+/* ------------------------------------------------------------ dossier ---- */
+/* No frames. The genome's border style survives on the one element that still
+   wants an edge -- the hero carving's optional rule -- and everything else is
+   separated by space and hairlines. */
+.panel{padding:0; margin-top:62px; position:relative}
+.panel > .kicker{margin-bottom:20px}
+.job{padding:20px 0; border-top:1px solid var(--hairline)}
+.job:first-of-type{border-top:none; padding-top:6px}
+.jobhead{display:flex; flex-wrap:wrap; gap:3px 14px; align-items:baseline}
+.jobhead .org{color:var(--accent2); font-size:13px; letter-spacing:1.4px;
+  text-transform:uppercase}
+.jobhead .when{margin-left:auto; color:var(--muted); font-size:10.5px;
+  letter-spacing:1.8px; text-transform:uppercase; white-space:nowrap}
+.job ul{margin:11px 0 0; padding-left:18px}
+.job li{margin-bottom:7px; font-size:13.5px}
+.skills{list-style:none; margin:16px 0 0; padding:0; display:grid; gap:0}
+.skills li{display:grid; grid-template-columns:174px minmax(0,1fr); gap:16px;
+  border-top:1px solid var(--hairline); padding:11px 0; font-size:13px;
+  align-items:baseline}
+.skills li:first-child{border-top:none}
+.skills b{color:var(--accent); font-weight:400; text-transform:uppercase;
+  letter-spacing:1.6px; font-size:10px}
+
+/* ---------------------------------------------------------------- lab ---- */
+table.log{width:100%; border-collapse:collapse; font-size:12.5px}
+table.log th{text-align:left; text-transform:uppercase; letter-spacing:1.8px;
+  font-size:9.5px; color:var(--accent); border-bottom:1px solid var(--hairline);
+  padding:9px 12px 9px 0; font-weight:400}
+table.log td{border-bottom:1px solid var(--hairline); padding:12px 12px 12px 0;
+  vertical-align:top; color:var(--muted)}
+table.log td.rev{color:var(--accent); white-space:nowrap; font-size:13px}
+table.log td.notecol{color:var(--ink)}
+.pill{display:inline-block; border:1px solid var(--hairline); padding:2px 8px;
+  font-size:9.5px; letter-spacing:1.6px; text-transform:uppercase;
+  color:var(--accent2); margin:0 4px 4px 0; white-space:nowrap}
+.pill.reflex{color:var(--muted)}
+pre.json{border:1px solid var(--hairline); border-radius:var(--radius); padding:18px;
+  overflow-x:auto; font-size:12px; color:var(--ink); font-family:${MONO};
+  line-height:1.6; margin:0; background:var(--wash)}
+
+footer{margin-top:56px; padding-top:20px; border-top:1px solid var(--hairline);
+  color:var(--muted); font-size:11px; letter-spacing:1.4px; text-transform:uppercase;
+  display:flex; flex-wrap:wrap; gap:8px 22px}
+footer a{color:var(--accent)}
+
+@media (max-width:900px){
+  .shell{grid-template-columns:minmax(0,1fr); padding:10px}
+  .rail{position:static; height:auto; padding:16px}
+  .railfoot{margin-top:14px}
+  .stage{padding:34px 22px 48px}
+  /* The bleed only works when there is somewhere to bleed to. On a phone the
+     carving drops behind the text as a faint ground instead of beside it. */
+  .hero{min-height:auto; padding:20px 0 34px}
+  .heroart{margin-right:-18%; opacity:.20}
+  .herotext{max-width:100%}
+  .bustbox{font-size:calc(8px * ${g.bustScale})}
+  .bustcap{display:none}
+  .entry{grid-template-columns:minmax(0,1fr); gap:6px}
+  .spec{grid-template-columns:minmax(0,1fr); gap:18px}
+  .spec pre.motif{display:none}
+  .facts li,.skills li{grid-template-columns:minmax(0,1fr); gap:2px}
+  .jobhead .when{margin-left:0; width:100%}
+  table.log{display:block; overflow-x:auto; white-space:nowrap}
+}
+@media (prefers-reduced-motion:reduce){.pulse{animation:none}}
+`.trim();
+}
+
+const NAV = [
+  ['/', 'Gallery'],
+  ['/works', 'Works'],
+  ['/dossier', 'Dossier'],
+  ['/lab', 'The Operation'],
+];
+
+export const ago = (iso) => {
+  if (!iso) return 'never';
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  return h < 48 ? `${h}h ago` : `${Math.floor(h / 24)}d ago`;
+};
+
+function rail(state, path) {
+  const { genome: g, alive, nextAt } = state;
+  const mins = nextAt ? Math.max(0, Math.round((nextAt - Date.now()) / 60000)) : null;
+  return `<aside class="rail">
+  <div class="brand">
+    <span class="mark">${esc(ME.name)}</span>
+    <span class="sub">${esc(ME.role)}</span>
+  </div>
+
+  <div class="railgroup">
+    <span class="chip">Explore</span>
+    <ul class="nav">
+      ${NAV.map(([href, label], i) => `<li><a href="${href}"${path === href ? ' class="on"' : ''}><span>${esc(label)}</span><span class="lead"></span><span class="num">[ ${i + 1} ]</span></a></li>`).join('\n      ')}
+    </ul>
+  </div>
+
+  <div class="railgroup">
+    <span class="chip">Resources</span>
+    <ul class="nav">
+      <li><a href="${esc(ME.github)}" rel="noopener"><span>GitHub</span><span class="lead"></span><span class="num">[ &#8599; ]</span></a></li>
+      <li><a href="mailto:${esc(ME.email)}"><span>Email</span><span class="lead"></span><span class="num">[ &#8599; ]</span></a></li>
+      <li><a href="/api/genome"><span>Genome JSON</span><span class="lead"></span><span class="num">[ &#8599; ]</span></a></li>
+    </ul>
+  </div>
+
+  <div class="railfoot">
+    <div class="row"><span><span class="pulse${alive ? '' : ' off'}"></span>Spark</span><b>${alive ? 'Reachable' : 'Down'}</b></div>
+    <div class="row"><span>Revision</span><b>${g.rev}</b></div>
+    <div class="row"><span>Last op</span><b>${esc(ago(g.at))}</b></div>
+    <div class="row"><span>Next in</span><b>${mins === null ? '&#8212;' : `${mins}m`}</b></div>
+    <div class="row"><span>Surgeon</span><b>${esc(g.by)}</b></div>
+  </div>
+</aside>`;
+}
+
+export function page({ g, state, path, title, body }) {
+  const rule = RULES[g.rule] ?? RULES[0];
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(ME.name)} — ${esc(ME.role)}. Simulation, reinforcement learning and agentic systems. This site mutates itself every hour.">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(g.tagline)}">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="${palette(g).accent}">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#129513;</text></svg>">
+<style>${stylesheet(g)}</style>
+</head>
+<body>
+<div class="shell">
+${rail(state, path)}
+<main class="stage">
+${body}
+<div class="rule">${esc(rule)}</div>
+<footer>
+  <span>Rev ${g.rev} &middot; ${esc(g.by)}</span>
+  <a href="mailto:${esc(ME.email)}">${esc(ME.email)}</a>
+  <a href="${esc(ME.github)}">github.com/sakshamio</a>
+  ${ME.showPhone ? `<span>${esc(ME.phone)}</span>` : ''}
+  <span>Cast in Los Angeles &middot; reanimated hourly</span>
+</footer>
+</main>
+</div>
+</body>
+</html>`;
+}
+
+export function bustBlock(g) {
+  const b = bustById(g.bust);
+  const art = b.art.replace(/^\n/, '');
+  const rows = art.split('\n').length;
+  return `<div class="plate heroart">
+  <div class="seam"></div>
+  <div class="bustbox" style="height:${(rows * 1.34).toFixed(2)}em">
+    <pre class="bust" aria-hidden="true">${esc(art)}</pre>
+  </div>
+  <div class="bustcap">${esc(b.name)} &mdash; ${esc(b.caption)}</div>
+</div>`;
+}

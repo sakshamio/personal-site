@@ -1,0 +1,12 @@
+{
+  "name": "personal-site",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Saksham Gupta — a project showcase that lets a model on a DGX Spark redecorate it every hour.",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "MUTATE_INTERVAL_MS=60000 node src/server.js"
+  }
+}

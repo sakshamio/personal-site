@@ -1,0 +1,201 @@
+import { esc, page, bustBlock, ago } from './render.js';
+import { MOTIFS } from './ascii.js';
+import { ME, INTRO, PROJECTS, RESUME } from './content.js';
+import { palette, SCHEMA } from './genome.js';
+
+const n2 = (i) => String(i + 1).padStart(2, '0');
+
+export function home(state) {
+  const g = state.genome;
+  const body = `
+<section class="hero">
+  ${bustBlock(g)}
+  <div class="herotext">
+    <span class="kicker">Specimen 01 &middot; living exhibit</span>
+    <h1>${esc(ME.name)}</h1>
+    <p class="lede" style="margin-top:30px">${esc(g.tagline)}</p>
+    <p class="small muted">${esc(ME.role)} &middot; ${esc(ME.where)}</p>
+    <a class="btn" href="/works">View the collection</a>
+    <a class="btn" href="/dossier" style="margin-left:10px">Read the dossier</a>
+  </div>
+</section>
+
+<hr class="hr">
+
+<section>
+  <span class="kicker">Placard</span>
+  ${INTRO.map((t) => `<p class="lede">${esc(t)}</p>`).join('\n  ')}
+  <p class="note">${esc(g.note)} <span class="pill${g.by === 'reflex' ? ' reflex' : ''}">${esc(g.by)}</span></p>
+</section>
+
+<hr class="hr">
+
+<section>
+  <span class="kicker">The collection</span>
+  <h2>Four things that run</h2>
+  <div class="index">
+    ${PROJECTS.map((p, i) => `<a class="entry" href="/works">
+      <span class="num">${n2(i)}</span>
+      <div>
+        <h3>${esc(p.name)}</h3>
+        <p>${esc(p.blurb)}</p>
+      </div>
+    </a>`).join('\n    ')}
+  </div>
+  <a class="btn" href="/works" style="margin-top:34px">All four in full</a>
+</section>`;
+  return page({ g, state, path: '/', title: `${ME.name} — ${ME.role}`, body });
+}
+
+export function works(state) {
+  const g = state.genome;
+  const body = `
+<section>
+  <span class="kicker">The collection</span>
+  <h1>Works</h1>
+  <p class="lede" style="margin-top:22px">Four systems, all of which run rather than demo. Each is built to be measured: an oracle, a calibration set, or a number that would be embarrassing if it were wrong.</p>
+</section>
+
+<section style="margin-top:40px">
+  ${PROJECTS.map((p, i) => `<article class="spec">
+    <pre class="motif" aria-hidden="true">${esc(MOTIFS[p.motif] || MOTIFS.column)}</pre>
+    <div>
+      <span class="num">${n2(i)}</span>
+      <h3 style="margin-top:14px">${esc(p.name)}</h3>
+      <span class="tag">${esc(p.tag)}</span>
+      <p>${esc(p.blurb)}</p>
+      <p class="muted">${esc(p.detail)}</p>
+      <ul class="facts">
+        ${p.facts.map(([k, v]) => `<li><b>${esc(k)}</b><span>${esc(v)}</span></li>`).join('\n        ')}
+      </ul>
+      ${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
+      <a class="btn" href="${esc(p.url)}" rel="noopener">View source</a>
+    </div>
+  </article>`).join('\n  ')}
+</section>`;
+  return page({ g, state, path: '/works', title: `Works — ${ME.name}`, body });
+}
+
+export function dossier(state) {
+  const g = state.genome;
+  const r = RESUME;
+  const body = `
+<section>
+  <span class="kicker">Dossier</span>
+  <h1>Resume</h1>
+  <p class="lede" style="margin-top:22px">${esc(ME.role)} &middot; ${esc(ME.where)}</p>
+  <p class="small">
+    <a href="mailto:${esc(ME.email)}">${esc(ME.email)}</a> &middot;
+    <a href="${esc(ME.github)}">GitHub</a> &middot;
+    <a href="${esc(ME.site)}">embedding.one</a>${ME.showPhone ? ` &middot; ${esc(ME.phone)}` : ''}
+  </p>
+</section>
+
+<section class="panel" style="margin-top:48px">
+  <span class="kicker">Work experience</span>
+  ${r.experience.map((j) => `
+  <div class="job">
+    <div class="jobhead">
+      <h3>${esc(j.role)}</h3>
+      <span class="org">${esc(j.org)}</span>
+      <span class="muted small">${esc(j.place)}</span>
+      <span class="when">${esc(j.when)}</span>
+    </div>
+    <ul>${j.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>
+  </div>`).join('')}
+</section>
+
+<section class="panel">
+  <span class="kicker">Education</span>
+  ${r.education.map((e) => `
+  <div class="job">
+    <div class="jobhead">
+      <h3>${esc(e.org)}</h3>
+      <span class="when">${esc(e.when)}</span>
+    </div>
+    <p class="small" style="margin:8px 0 0"><span class="org">${esc(e.degree)}</span> &middot; ${esc(e.gpa)}</p>
+    ${e.bullets.length ? `<ul>${e.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}
+  </div>`).join('')}
+</section>
+
+<section class="panel">
+  <span class="kicker">Skills</span>
+  <ul class="skills">
+    ${r.skills.map(([k, v]) => `<li><b>${esc(k)}</b><span>${esc(v)}</span></li>`).join('\n    ')}
+  </ul>
+</section>
+
+<section class="panel">
+  <span class="kicker">Research &amp; projects</span>
+  <ul style="margin:14px 0 0; padding-left:18px">
+    ${r.research.map((x) => `<li style="margin-bottom:8px; font-size:13.5px">${esc(x)}</li>`).join('\n    ')}
+  </ul>
+</section>`;
+  return page({ g, state, path: '/dossier', title: `Resume — ${ME.name}`, body });
+}
+
+export function lab(state) {
+  const g = state.genome;
+  const p = palette(g);
+  const mutable = Object.fromEntries(Object.keys(SCHEMA).map((k) => [k, g[k]]));
+
+  const body = `
+<section>
+  <span class="kicker">Theatre</span>
+  <h1>The Operation</h1>
+  <p class="lede" style="margin-top:22px">Every hour this site asks a language model running on an NVIDIA DGX Spark in my flat what it should look like next. The model answers with a patch to the genome below. It never edits code, copy or layout &mdash; it proposes numbers and enums, which are clamped into ranges chosen so that both ends look deliberate.</p>
+  <p class="lede">The last defence is contrast: text colours are pushed until they clear a WCAG ratio against whatever background they land on, so no generation can make this page unreadable. The measured ratios for the palette you are looking at right now are below.</p>
+</section>
+
+<section style="margin-top:36px">
+  <span class="kicker">Measured contrast &middot; this revision</span>
+  <ul class="facts" style="border-top:none; padding-top:6px">
+    <li><b>Body text</b><span>${p.ratios.ink}:1 &mdash; AAA needs 7:1</span></li>
+    <li><b>Secondary</b><span>${p.ratios.muted}:1 &mdash; AA needs 4.5:1</span></li>
+    <li><b>Links</b><span>${p.ratios.link}:1 &mdash; AA needs 4.5:1</span></li>
+    <li><b>Rail text</b><span>${p.ratios.onAccent}:1 &mdash; on the solid accent, needs 4.5:1</span></li>
+    <li><b>Weakest accent</b><span>${p.ratios.accentMin}:1 &mdash; display and non-text, needs 3:1</span></li>
+  </ul>
+</section>
+
+<hr class="hr">
+
+<section>
+  <span class="kicker">Surgical record</span>
+  <h2>Operations</h2>
+  <table class="log" style="margin-top:20px">
+    <thead><tr><th>Rev</th><th>When</th><th>By</th><th>Changed</th><th>In its own words</th></tr></thead>
+    <tbody>
+      ${state.history.length === 0
+        ? '<tr><td colspan="5" class="muted">No operations recorded yet.</td></tr>'
+        : state.history.map((h) => `<tr>
+        <td class="rev">${h.rev}</td>
+        <td>${esc(ago(h.at))}</td>
+        <td><span class="pill${h.by === 'reflex' ? ' reflex' : ''}">${esc(h.by)}</span></td>
+        <td>${h.changed.map((c) => `<span class="pill">${esc(c)}</span>`).join('') || '<span class="muted">&mdash;</span>'}</td>
+        <td class="notecol">${esc(h.note)}</td>
+      </tr>`).join('\n      ')}
+    </tbody>
+  </table>
+</section>
+
+<section style="margin-top:40px">
+  <span class="kicker">Current genome</span>
+  <h2>What it may touch</h2>
+  <p class="muted small" style="margin-top:12px">Served live at <a href="/api/genome">/api/genome</a>. Anything not in this object is out of reach.</p>
+  <pre class="json" style="margin-top:16px">${esc(JSON.stringify(mutable, null, 2))}</pre>
+</section>`;
+  return page({ g, state, path: '/lab', title: `The Operation — ${ME.name}`, body });
+}
+
+export function notFound(state) {
+  const g = state.genome;
+  const body = `
+<section style="padding:60px 0">
+  <span class="kicker">404</span>
+  <h1>Not in the collection</h1>
+  <p class="lede" style="margin-top:22px">That exhibit does not exist, or it did not survive an operation.</p>
+  <a class="btn" href="/">Back to the gallery</a>
+</section>`;
+  return page({ g, state, path: '/404', title: `Not found — ${ME.name}`, body });
+}
