@@ -9,7 +9,8 @@
 // coherent -- which a four-accent scheme does not.
 
 import { palette } from './genome.js';
-import { RULES, bustById } from './ascii.js';
+import { bustById } from './ascii.js';
+import { ornament, frieze } from './ascii-gen.js';
 import { ME } from './content.js';
 
 export const esc = (s) => String(s)
@@ -66,6 +67,14 @@ export function stylesheet(g) {
   --radius:${g.radius}px; --glow:${g.glow}px; --tracking:${g.tracking}px;
   --display:${DISPLAY[g.font] || DISPLAY.serif};
   --seam:${g.seamAngle}deg;
+  /* Composition knobs the model owns. Spacing is one multiplier so the whole
+     page loosens or tightens together instead of drifting out of rhythm. */
+  --d:${g.density.toFixed(3)};
+  --measure:${Math.round(g.measure)}ch;
+  --display-line:${g.displayLine.toFixed(3)};
+  --case:${g.caseMode === 'title' ? 'none' : 'uppercase'};
+  /* Restlessness sets every duration at once; 0 is a still page. */
+  --t:${(1.25 - g.restlessness * 0.95).toFixed(2)}s;
 }
 *,*::before,*::after{box-sizing:border-box}
 /* An author display rule outranks the UA's [hidden]{display:none}, so .summon
@@ -74,11 +83,18 @@ export function stylesheet(g) {
 [hidden]{display:none !important}
 html{-webkit-text-size-adjust:100%}
 body{margin:0; background:var(--accent); color:var(--ink);
-  font-family:${MONO}; font-size:15px; line-height:1.62; overflow-x:hidden;}
+  font-family:${MONO}; font-size:${g.bodySize.toFixed(1)}px; line-height:1.62;
+  overflow-x:hidden;}
 
 /* ------------------------------------------------------------- shell ----- */
-.shell{display:grid; grid-template-columns:284px minmax(0,1fr);
-  min-height:100vh; padding:14px; gap:0; position:relative}
+/* The rail can sit on either side. Ordering the grid children rather than
+   reordering the markup keeps the document order (and therefore the tab order)
+   the same however the page is composed. */
+.shell{display:grid; min-height:100vh; padding:14px; gap:0; position:relative;
+  grid-template-columns:${g.railSide === 'right'
+    ? `minmax(0,1fr) ${Math.round(g.railWidth)}px`
+    : `${Math.round(g.railWidth)}px minmax(0,1fr)`}}
+${g.railSide === 'right' ? '.rail{order:2}\n.stage{order:1}' : ''}
 /* Crop marks, the way a printed plate is trimmed. */
 .shell::before,.shell::after{content:""; position:fixed; width:16px; height:16px;
   border:1px solid var(--on-accent); opacity:.55; pointer-events:none; z-index:9}
@@ -87,7 +103,8 @@ body{margin:0; background:var(--accent); color:var(--ink);
 
 /* -------------------------------------------------------------- rail ----- */
 .rail{position:sticky; top:14px; align-self:start; height:calc(100vh - 28px);
-  display:flex; flex-direction:column; gap:26px; padding:22px 22px 18px;
+  display:flex; flex-direction:column; gap:calc(26px * var(--d));
+  padding:calc(22px * var(--d)) 22px 18px;
   color:var(--on-accent); overflow-y:auto}
 .brand{padding:2px 0 0}
 .brand .mark{font-family:var(--display); font-size:27px; line-height:1.02;
@@ -123,7 +140,8 @@ body{margin:0; background:var(--accent); color:var(--ink);
 @keyframes beat{0%,100%{opacity:1}50%{opacity:.2}}
 
 /* ------------------------------------------------------------- stage ----- */
-.stage{background:var(--paper); padding:56px 58px 70px; position:relative;
+.stage{background:var(--paper); padding:calc(56px * var(--d)) calc(58px * var(--d)) calc(70px * var(--d));
+  position:relative;
   overflow:hidden;   /* the hero carving bleeds; the frame does the trimming */
   ${washLayer(g, p)}}
 /* Press grain. Decorative only, and kept faint -- the model may push it, but
@@ -134,20 +152,21 @@ body{margin:0; background:var(--accent); color:var(--ink);
 ${g.scanlines ? `.stage::after{content:""; position:absolute; inset:0; pointer-events:none; z-index:0;
   background:repeating-linear-gradient(180deg, var(--wash) 0 1px, transparent 1px 5px);}` : ''}
 .stage > *{position:relative; z-index:1}
-hr.hr{border:0; border-top:1px solid var(--hairline); margin:46px 0}
+hr.hr{border:0; border-top:1px solid var(--hairline); margin:calc(46px * var(--d)) 0}
 
 /* -------------------------------------------------------------- type ----- */
 h1,h2,h3{font-family:var(--display); font-weight:400; margin:0;
-  text-transform:uppercase; letter-spacing:var(--tracking); color:var(--accent)}
+  text-transform:var(--case); letter-spacing:var(--tracking); color:var(--accent)}
 /* Scale is the whole composition. A title that merely sits above the text is a
    document; one that is four times the body size and overlaps the artwork is a
    poster. */
-h1{font-size:clamp(52px,10.5vw,148px); line-height:.86; letter-spacing:-.01em}
+h1{font-size:clamp(52px,10.5vw,148px); line-height:var(--display-line); letter-spacing:-.01em}
 h2{font-size:clamp(30px,4.6vw,62px); line-height:.96}
 h3{font-size:clamp(21px,2.3vw,31px); line-height:1.06}
 p{margin:0 0 15px; max-width:68ch}
 a{color:var(--link)}
-.lede{font-size:clamp(16px,1.35vw,19px); color:var(--ink); max-width:56ch; line-height:1.72}
+.lede{font-size:clamp(16px,1.35vw,19px); color:var(--ink); max-width:var(--measure);
+  line-height:1.72}
 .muted{color:var(--muted)}
 .small{font-size:12.5px}
 /* Floating label: hairline on the left, no box. */
@@ -170,13 +189,36 @@ a{color:var(--link)}
    contributing height, the section collapsed to its min-height and the carving
    escaped out of the top of the stage. */
 .hero{display:grid; grid-template-columns:minmax(0,1fr); align-items:center;
-  padding:26px 0 52px}
+  padding:calc(26px * var(--d)) 0 calc(52px * var(--d))}
 .hero > *{grid-area:1 / 1}
 /* Capped, because the caption is the widest child and would otherwise set the
    plate's width and shove the whole carving off the frame. */
-.heroart{justify-self:end; align-self:center; z-index:0; margin-right:-4%;
-  max-width:min(470px,42vw); pointer-events:none; user-select:none}
-.herotext{z-index:1; max-width:min(680px,60%); align-self:center}
+.heroart{align-self:center; z-index:0; max-width:min(470px,42vw);
+  pointer-events:none; user-select:none;
+  ${g.heroArt === 'left' ? 'justify-self:start; margin-left:-4%;'
+    : g.heroArt === 'behind' ? 'justify-self:center; opacity:.30;'
+    : 'justify-self:end; margin-right:-4%;'}}
+.herotext{z-index:1; align-self:center;
+  ${g.heroArt === 'left' ? 'justify-self:end; text-align:right; max-width:min(680px,60%);'
+    : g.heroArt === 'behind' ? 'justify-self:center; text-align:center; max-width:min(760px,86%);'
+    : 'max-width:min(680px,60%);'}}
+${g.heroArt === 'left' ? '.herotext .kicker{padding-left:0; padding-right:34px}\n.herotext .kicker::before{left:auto; right:0}' : ''}
+
+/* ------------------------------------------------------------ ornament ---- */
+/* Generated, never drawn. See ascii-gen.js. */
+.frieze{color:var(--accent); opacity:.55; overflow:hidden; white-space:pre;
+  font-family:${MONO}; font-size:11px; line-height:1; margin:calc(40px * var(--d)) 0;
+  user-select:none}
+.fieldband{position:relative; margin:calc(38px * var(--d)) 0;
+  border-top:1px solid var(--hairline); border-bottom:1px solid var(--hairline);
+  padding:14px 0; overflow:hidden; cursor:crosshair}
+.fieldband pre{margin:0; color:var(--accent); font-family:${MONO}; font-size:11px;
+  line-height:1.02; white-space:pre; opacity:.72; user-select:none}
+.fieldband .fieldcap{position:absolute; right:0; bottom:0; font-size:8.5px;
+  letter-spacing:2.4px; text-transform:uppercase; color:var(--muted);
+  /* The caption sits on top of the pattern, so it needs its own ground or it
+     is unreadable against a dense ramp. */
+  background:var(--paper); padding:4px 8px 3px 10px}
 .herotext h1{mix-blend-mode:${g.invert ? 'screen' : 'multiply'}}
 .plate{position:relative}
 /* The seam: a stitched line the model rotates, kept behind the content.
@@ -306,13 +348,15 @@ footer a{color:var(--accent)}
 @media (prefers-reduced-motion:no-preference){
   body,.rail,.stage,.plate,.panel,.entry,.spec,h1,h2,h3,p,a,.chip,.kicker,.num,
   pre.bust,pre.motif,footer,td,th,.pill,.btn,.railfoot,.bustcap,hr.hr{
-    transition:color .75s ease, background-color .75s ease, border-color .75s ease,
-      opacity .45s ease, letter-spacing .5s ease}
+    transition:color var(--t) ease, background-color var(--t) ease,
+      border-color var(--t) ease, opacity calc(var(--t) * .6) ease,
+      letter-spacing calc(var(--t) * .7) ease}
 }
 @media (prefers-reduced-motion:reduce){.pulse{animation:none}}
 
 /* ---------------------------------------------------------- explainer ---- */
-.scene{margin:52px 0 0; padding-top:34px; border-top:1px solid var(--hairline)}
+.scene{margin:calc(52px * var(--d)) 0 0; padding-top:calc(34px * var(--d));
+  border-top:1px solid var(--hairline)}
 .scene:first-of-type{border-top:none}
 .scenecap{font-size:14px; color:var(--muted); max-width:74ch; margin:14px 0 22px; line-height:1.7}
 .scenecap em{color:var(--ink); font-style:italic}
@@ -416,8 +460,33 @@ function rail(state, path) {
 </aside>`;
 }
 
+// A generated band. Rendered server-side so a page without JavaScript still
+// has its ornament; the client then animates the field version of it.
+export function friezeBar(g, cols = 190) {
+  return `<div class="frieze" aria-hidden="true">${esc(frieze(cols, g.ornament, {
+    density: g.ornamentDensity, seed: Math.round(g.ornamentSeed), ramp: g.ramp,
+  }))}</div>`;
+}
+
+// The interactive piece: an animated, pointer-reactive ASCII field. The server
+// paints frame zero so it is never blank, and hands the client the parameters
+// rather than the pixels.
+export function fieldBand(g, cols = 200) {
+  if (!g.fieldOn) return '';
+  const rows = Math.round(g.fieldRows);
+  const art = ornament(g.ornament, cols, rows, {
+    density: g.ornamentDensity, seed: Math.round(g.ornamentSeed), ramp: g.ramp, phase: 0,
+  }).join('\n');
+  return `<div class="fieldband" id="fieldband"
+  data-kind="${esc(g.ornament)}" data-rows="${rows}" data-ramp="${esc(g.ramp)}"
+  data-density="${g.ornamentDensity.toFixed(3)}" data-seed="${Math.round(g.ornamentSeed)}"
+  data-speed="${g.restlessness.toFixed(3)}">
+  <pre id="field" aria-hidden="true">${esc(art)}</pre>
+  <span class="fieldcap">${esc(g.ornament)} &middot; generated &middot; follows the cursor</span>
+</div>`;
+}
+
 export function page({ g, state, path, title, body }) {
-  const rule = RULES[g.rule] ?? RULES[0];
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -437,7 +506,7 @@ export function page({ g, state, path, title, body }) {
 ${rail(state, path)}
 <main class="stage">
 ${body}
-<div class="rule">${esc(rule)}</div>
+${friezeBar(g)}
 <footer>
   <span>Rev ${g.rev} &middot; ${esc(g.by)}</span>
   <a href="mailto:${esc(ME.email)}">${esc(ME.email)}</a>

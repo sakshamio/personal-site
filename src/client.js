@@ -13,6 +13,7 @@ import { stylesheet, bustBlock } from '/js/render.js';
 import { SCHEMA, applyProposal, palette } from '/js/genome.js';
 import { LUMENS, ALPHABET } from '/js/lumens.js';
 import { bustById } from '/js/ascii.js';
+import { ornament } from '/js/ascii-gen.js';
 
 const $ = (sel) => document.querySelector(sel);
 const styleEl = $('#genome-css');
@@ -33,9 +34,96 @@ function paint(g) {
     json.textContent = JSON.stringify(
       Object.fromEntries(Object.keys(SCHEMA).map((k) => [k, g[k]])), null, 2);
   }
+  // The generated band reads its parameters from data attributes, so a
+  // mutation has to update them before the next frame is drawn.
+  const band = $('#fieldband');
+  if (band) {
+    band.dataset.kind = g.ornament;
+    band.dataset.rows = String(Math.round(g.fieldRows));
+    band.dataset.ramp = g.ramp;
+    band.dataset.density = String(g.ornamentDensity);
+    band.dataset.seed = String(Math.round(g.ornamentSeed));
+    band.dataset.speed = String(g.restlessness);
+    band.hidden = !g.fieldOn;
+    drawField();
+  }
+
   // Canvas scenes cannot inherit CSS custom properties, so they are told to
   // re-read the palette whenever the page restyles itself.
   dispatchEvent(new CustomEvent('genome:applied', { detail: g }));
+}
+
+// ----------------------------------------------------------------- field ---
+
+// The generated band: animated, and the pattern reshapes around the pointer.
+// The server painted frame zero, so this only ever improves on what is there.
+let fieldState = null;
+
+function armField() {
+  const band = $('#fieldband');
+  const pre = $('#field');
+  if (!band || !pre) return;
+
+  // Measure one character rather than guessing: the monospace stack differs by
+  // platform, and a wrong column count either wraps or leaves a ragged edge.
+  const probe = document.createElement('pre');
+  probe.style.cssText = 'position:absolute;visibility:hidden;margin:0;font:inherit';
+  probe.textContent = 'M'.repeat(100);
+  pre.parentElement.append(probe);
+  const charW = probe.getBoundingClientRect().width / 100 || 6.6;
+  probe.remove();
+
+  fieldState = {
+    band, pre, charW,
+    cols: Math.max(20, Math.ceil(band.clientWidth / charW) + 1),
+    focus: { x: 0.5, y: 0.5 },
+    phase: 0,
+    read() {
+      const d = band.dataset;
+      return {
+        kind: d.kind, rows: Number(d.rows) || 8, ramp: d.ramp,
+        density: Number(d.density) || 0.5, seed: Number(d.seed) || 1,
+        speed: Number(d.speed) || 0.4,
+      };
+    },
+  };
+
+  band.addEventListener('pointermove', (e) => {
+    const r = band.getBoundingClientRect();
+    fieldState.focus = {
+      x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)),
+      y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)),
+    };
+    if (reduced) drawField();          // still interactive without animation
+  }, { passive: true });
+
+  addEventListener('resize', () => {
+    fieldState.cols = Math.max(20, Math.ceil(band.clientWidth / fieldState.charW) + 1);
+  }, { passive: true });
+
+  if (reduced) { drawField(); return; }
+
+  let last = performance.now(), acc = 0;
+  const tick = (now) => {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    const { speed } = fieldState.read();
+    fieldState.phase += dt * (0.15 + speed * 1.6);
+    acc += dt;
+    // ~24fps is plenty for character animation and leaves the main thread alone.
+    if (acc > 0.042) { acc = 0; drawField(); }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+function drawField() {
+  if (!fieldState) return;
+  const { pre, cols, focus, phase } = fieldState;
+  const o = fieldState.read();
+  pre.textContent = ornament(o.kind, cols, o.rows, {
+    density: o.density, seed: o.seed, ramp: o.ramp, phase, focus,
+  }).join('\n');
 }
 
 // ---------------------------------------------------------------- scenes ---
@@ -445,6 +533,7 @@ try {
   // every other page can wait the few milliseconds for the stream's first frame.
   if (seed) { live = JSON.parse(seed.textContent); armPlayground(); }
   armRelighting();
+  armField();
   armSummon();
   armKeys();
   armScenes();

@@ -3,6 +3,7 @@
 
 import { DEFAULT_GENOME, applyProposal, palette, reflexProposal, SCHEMA } from '../src/genome.js';
 import { stylesheet } from '../src/render.js';
+import { ornament, frieze } from '../src/ascii-gen.js';
 import { home, works, dossier, lab } from '../src/pages.js';
 
 let fail = 0;
@@ -16,6 +17,9 @@ const HOSTILE = [
   { hueA: NaN, sat: 'purple', accentLight: null, paper: undefined },    // type garbage
   { bust: '../../etc/passwd', font: 'javascript:alert(1)', border: 'x' },// enum escape
   { rule: 99999, motif: '<script>' },
+  { ornament: 'rm -rf /', ramp: '../secrets', ornamentSeed: -1e9, fieldRows: 1e9 },
+  { railSide: 'top', railWidth: -400, density: 99, measure: 0, heroArt: 'nowhere' },
+  { caseMode: 'SHOUT', displayLine: -3, bodySize: 900, restlessness: 42 },
   { tagline: '</pre><script>alert(1)</script>', note: '"><img src=x onerror=alert(1)>' },
   { note: '${process.env.LLM_TOKEN}', tagline: '`+require("fs")+`' },
   { tagline: 'A'.repeat(5000), note: 'B'.repeat(9000) },
@@ -93,6 +97,21 @@ for (let i = 0; i < 4000; i++) {
   check(p.ratios.onAccent >= 4.5, `walk ${i}: rail-text contrast ${p.ratios.onAccent}`);
   const css = stylesheet(g);
   check(!/NaN|undefined|Infinity/.test(css), `walk ${i}: bad value in stylesheet`);
+  // The generated ornament must always produce clean, printable rows: the
+  // model picks the algorithm, its density, ramp and seed, so a bad
+  // combination must not be able to emit control characters or blow up.
+  const band = ornament(g.ornament, 80, Math.round(g.fieldRows), {
+    density: g.ornamentDensity, seed: Math.round(g.ornamentSeed), ramp: g.ramp,
+    phase: i * 0.37, focus: { x: (i % 10) / 10, y: ((i * 7) % 10) / 10 },
+  });
+  check(band.length === Math.round(g.fieldRows) || g.ornament === 'meander',
+    `walk ${i}: ${g.ornament} returned ${band.length} rows, wanted ${Math.round(g.fieldRows)}`);
+  for (const row of band) {
+    check(!/[\u0000-\u001f]/.test(row), `walk ${i}: control character in ${g.ornament}`);
+    check(row.length <= 80, `walk ${i}: ${g.ornament} row overran to ${row.length}`);
+  }
+  check(frieze(80, g.ornament, { density: g.ornamentDensity, ramp: g.ramp }).length <= 80,
+    `walk ${i}: frieze overran`);
 }
 console.log(`   worst body contrast ${minInk.toFixed(2)}:1, worst accent ${minAcc.toFixed(2)}:1`);
 console.log(`   ${darkSeen} of 4000 revisions dark, ${bustsSeen.size} distinct busts reached`);

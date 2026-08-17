@@ -48,8 +48,9 @@ ${surface()}
 
 Rules of the operation:
 - Return ONE JSON object and nothing else. No prose, no markdown fence, no explanation outside the JSON.
-- Change between 3 and 7 fields. An operation that changes everything is not surgery, it is a new body.
+- Change between 4 and 10 fields. An operation that changes everything is not surgery, it is a new body.
 - Colours must stay bright and saturated. This gallery is lit, not gloomy, even when "invert" is true.
+- You can move more than colour. "railSide", "heroArt", "density", "railWidth" and "measure" recompose the page; "caseMode", "font", "displayLine" and "bodySize" reset its voice; "ornament", "ramp", "ornamentDensity" and "ornamentSeed" choose which generated pattern the site is decorated with, and "restlessness" sets how fast everything moves. An operation that only nudges hues is a dull one — change the composition sometimes.
 - "tagline" is optional and rare: only rewrite it if you have something genuinely better. It describes an AI engineer who builds simulation and RL systems. Never make it a joke about being an AI.
 - "note" is required: one or two sentences, first person, describing what you just did to yourself. Dry, a little clinical, occasionally unsettling. Do not use the words "delve", "tapestry" or "testament".
 

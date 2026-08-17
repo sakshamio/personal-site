@@ -99,6 +99,41 @@ paired comparison from identical initial conditions. It reproduces the
 *structure* the project measured — both channels fail below a seed, both
 succeed above another, and in the band between them the ranked feed decides it.
 
+## What an operation can change
+
+The mutable surface is **34 fields**, not just a palette. Beyond colour the model
+owns the *composition* (`railSide`, `heroArt`, `railWidth`, `density`,
+`measure`), the *voice* (`font`, `caseMode`, `displayLine`, `bodySize`,
+`tracking`), the *tempo* (`restlessness`, which sets every transition duration
+and the speed of the animated band), and the *ornament* (`ornament`, `ramp`,
+`ornamentDensity`, `ornamentSeed`, `fieldRows`, `fieldOn`).
+
+So an hour can move the rail to the other side of the page, put the carving on
+the left, drop out of all-caps, slow everything down and re-cut the frieze —
+and the result is still a layout somebody could have designed on purpose,
+because every range was clamped so that both of its ends are.
+
+`tools/`-free: the prompt is generated from `SCHEMA` itself, so adding a field
+teaches the model about it automatically and the validator can never drift out
+of sync with what was advertised.
+
+## The ornament is generated
+
+`src/ascii-gen.js` draws none of its patterns by hand. Classical ornament is
+algorithmic — a meander is a rectangular spiral, fluting is a sampled cosine, a
+rosette is a polar rose — so all six are generated from parameters the genome
+owns:
+
+`meander` · `fluting` · `rosette` · `interference` · `veining` · `lattice`
+
+They render at any size, in any of five character ramps, from any seed, and they
+take a normalised **focus** — a pointer position. Each generator reads it in the
+way natural to its own construction: the rose recentres and neighbouring tiles
+twist, the wavefronts gain a source under the cursor, the veining samples from
+somewhere else. So the band on the home page is animated *and* reacts to the
+mouse, and the same functions produce the static friezes between sections and
+the frame-zero render the server sends for visitors without JavaScript.
+
 ## The busts
 
 Not drawn by hand. [`tools/carve.py`](tools/carve.py) converts open-access

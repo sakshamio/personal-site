@@ -1,4 +1,4 @@
-import { esc, page, bustBlock, ago } from './render.js';
+import { esc, page, bustBlock, ago, fieldBand, friezeBar } from './render.js';
 import { MOTIFS } from './ascii.js';
 import { ME, INTRO, PROJECTS, RESUME } from './content.js';
 import { palette, SCHEMA } from './genome.js';
@@ -21,7 +21,7 @@ export function home(state) {
   </div>
 </section>
 
-<hr class="hr">
+${fieldBand(g)}
 
 <section>
   <span class="kicker">Placard</span>
@@ -34,7 +34,7 @@ export function home(state) {
   <div class="think" id="think" aria-live="polite"></div>
 </section>
 
-<hr class="hr">
+${friezeBar(g)}
 
 <section>
   <span class="kicker">The collection</span>
