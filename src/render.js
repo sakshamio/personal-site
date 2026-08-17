@@ -203,6 +203,11 @@ a{color:var(--link)}
     : g.heroArt === 'behind' ? 'justify-self:center; text-align:center; max-width:min(760px,86%);'
     : 'max-width:min(680px,60%);'}}
 ${g.heroArt === 'left' ? '.herotext .kicker{padding-left:0; padding-right:34px}\n.herotext .kicker::before{left:auto; right:0}' : ''}
+${g.heroArt === 'behind'
+  ? `/* Behind the title the carving is a ground, not an exhibit: its caption
+       would land on top of the buttons, so it is suppressed. */
+     .heroart .bustcap{display:none}`
+  : ''}
 
 /* ------------------------------------------------------------ ornament ---- */
 /* Generated, never drawn. See ascii-gen.js. */
