@@ -265,7 +265,16 @@ export function project(state, p) {
   <a class="btn" href="/works" style="margin-left:10px">All works</a>
 </section>
 
-<hr class="hr">
+${x?.live ? `<section class="livecta">
+  <div>
+    <span class="kicker">Running now</span>
+    <h2>${esc(x.live.label)}</h2>
+    <p class="lede" style="margin-top:14px">${esc(x.live.blurb)}</p>
+  </div>
+  <a class="btn big" href="${esc(x.live.url)}" rel="noopener">${esc(x.live.label)} &nbsp;&#8599;</a>
+</section>` : ''}
+
+${x?.live ? '' : '<hr class="hr">'}
 ${scenes}
 
 <hr class="hr">

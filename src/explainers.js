@@ -10,20 +10,55 @@
 export const EXPLAINERS = {
   'hpc-sim': {
     kicker: 'Explainer 01',
-    title: 'Scheduling a cluster',
-    lede: `A cluster is never fully busy. Jobs ask for a shape — so many nodes, for so long — and the scheduler has to fit those shapes into a machine that is already half full. The gaps it leaves are the whole problem, and backfill is the classic answer.`,
+    title: 'Seven engines, pulling on each other',
+    lede: `A cluster simulator is only interesting where its parts collide. A scheduler that ignores racks spreads a job across the fabric, which makes its collectives slower, which keeps nodes busy longer, which heats the racks, which throttles the clock, which makes the job later still. Below, the same simulator is run four times, each time isolating one of those couplings.`,
+    live: {
+      url: 'https://ui-production-cec3.up.railway.app',
+      label: 'Open the live simulator',
+      blurb: `The real thing — the React Flow canvas, the rack theatre, the pedagogy catalog and the conductor's own PDES engine — is deployed and running. Build a cluster, submit a workload, break it.`,
+    },
     scenes: [
       {
         id: 'sched',
-        title: 'FCFS against EASY-backfill',
-        caption: `Both queues below get the identical job stream. First-come-first-served runs them in order: when the head of the queue is too wide to fit, everything behind it waits and the idle nodes stay idle. EASY-backfill lets a smaller job jump ahead <em>provided it cannot delay the reservation the head job already holds</em> — the guarantee that makes it safe. Watch the holes fill.`,
+        title: 'What backfill is actually promising',
+        caption: `Both machines get the identical arrival stream from the identical seed, so anything different on screen is the policy. Strict FCFS runs the queue in order: when the head job is too wide to fit, everything behind it waits and the idle nodes stay idle. Every other policy backfills — a later job may start early <em>only if its estimate says it finishes before the reservation the head job already holds</em>. Users pad their estimates, which is exactly why backfill leaves some of the gap unfilled.`,
         controls: [
-          { type: 'range', key: 'load', label: 'Arrival rate', min: 1, max: 10, step: 1, value: 6 },
-          { type: 'range', key: 'width', label: 'Job width spread', min: 1, max: 10, step: 1, value: 6 },
-          { type: 'checkbox', key: 'failures', label: 'Inject failures', value: false },
+          { type: 'select', key: 'policy', label: 'Compare against', value: 'easy',
+            options: [['easy', 'EASY-backfill'], ['fairshare', 'Fair-share'], ['topology', 'Topology-aware']] },
+          { type: 'range', key: 'load', label: 'Arrival pressure', min: 2, max: 10, step: 1, value: 6 },
+          { type: 'button', key: 'reset', label: 'Restart both' },
+        ],
+        note: `Bounded slowdown is turnaround divided by the job's runtime, with the denominator floored at 60s. The floor matters: plain slowdown lets very short jobs dominate the mean, and since backfill completes far more short jobs it can score worse on the unbounded measure while being better on every dimension that counts.`,
+      },
+      {
+        id: 'fabric',
+        title: 'Why locality is a performance argument',
+        caption: `Collectives only cross the spine when a job straddles racks, and every job that crosses it competes with every other. The locality-blind scheduler takes whatever nodes are free; the topology-aware one fills the fullest rack first. Jobs spread across three or more racks are marked. Raise the communication intensity and watch the blind machine saturate its spine while the aware one does the same work over shorter wires.`,
+        controls: [
+          { type: 'range', key: 'comm', label: 'Time in collectives', min: 1, max: 9, step: 1, value: 6 },
+          { type: 'button', key: 'reset', label: 'Restart both' },
+        ],
+        note: `A single degraded NIC taxes every collective its node takes part in — a collective runs at the speed of its slowest participant, which is why one bad cable can cost a whole allocation.`,
+      },
+      {
+        id: 'thermal',
+        title: 'Cooling is a performance system',
+        caption: `Rack inlet temperature rises with the work in the rack and falls with whatever the CRAC removes. Silicon does not fail at temperature, it <em>throttles</em> — so losing the cooling does not stop the machine, it quietly makes it slower, and the queue backs up behind a cluster that still looks fully busy. Throttling nodes are outlined. Turn the cooling off and watch utilisation stay high while completions collapse.`,
+        controls: [
+          { type: 'checkbox', key: 'crac', label: 'CRAC running', value: true },
+          { type: 'range', key: 'load', label: 'Arrival pressure', min: 4, max: 10, step: 1, value: 8 },
           { type: 'button', key: 'reset', label: 'Restart' },
         ],
-        note: `Utilisation and mean wait are computed over the run you are watching. The real conductor models seven coupled engines — fabric contention, storage bandwidth, rack thermals and an MTBF failure process — and is calibrated against Astra-sim; this is only the scheduling layer.`,
+        note: `Failure hazard also rises with temperature here, so a hot machine is not only slower but likelier to lose a node — the coupling that turns a cooling incident into a resilience incident.`,
+      },
+      {
+        id: 'resilience',
+        title: 'How often to checkpoint',
+        caption: `Checkpoint too often and the machine spends its time writing state instead of computing. Checkpoint too rarely and every node failure throws away everything since the last one. There is an optimum in between, and it is not intuition — it falls out of the failure rate and the cost of a write. Each bar is a full nine-thousand-second simulation of the same workload at a different interval.`,
+        controls: [
+          { type: 'button', key: 'run', label: 'Re-run the sweep' },
+        ],
+        note: `Run in the regime where the question is real: long jobs on a machine that fails often enough to interrupt them. With short jobs the answer is always "do not bother", which teaches nothing. This is the shape Young and Daly derive analytically — the optimum grows with the square root of the checkpoint cost and the mean time between failures.`,
       },
     ],
   },

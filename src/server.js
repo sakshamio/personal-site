@@ -232,7 +232,7 @@ const send = (res, code, type, body, extra = {}) => {
 // uses, so the clamps and the contrast floor have exactly one implementation.
 // Only these files are reachable -- it is an allowlist, not a directory server.
 const CLIENT_MODULES = new Set(['genome.js', 'ascii.js', 'content.js', 'render.js',
-  'lumens.js', 'client.js', 'ascii-gen.js', 'viz-common.js', 'viz-hpc-sim.js', 'viz-immortal-daemon.js',
+  'lumens.js', 'client.js', 'ascii-gen.js', 'sim-hpc.js', 'viz-common.js', 'viz-hpc-sim.js', 'viz-immortal-daemon.js',
   'viz-modernbert.js', 'viz-populace.js']);
 
 function serveModule(res, name) {

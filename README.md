@@ -68,14 +68,37 @@ exactly one implementation rather than two that can drift.
 throttled on three axes: per visitor, a global floor between jobs, and a hard
 hourly ceiling. Every refusal is a normal explained state in the UI.
 
+## The live simulator
+
+`hpc-sim` is not only explained here, it is **deployed and running**:
+Redis + the FastAPI gateway + the React/React-Flow UI, with the conductor's own
+PDES engine executing scenarios. The project page links straight to it.
+
+`deploy/hpc-sim/` holds the Railway build overlay and `deploy.sh`. It clones
+sakshamio/hpc-sim into a temporary directory, copies the overlay on top and runs
+`railway up` from there — **nothing is ever committed or pushed to that
+repository**. The overlay differs from the repo's own compose setup in two ways
+that Railway forces: `VITE_API_URL` becomes a build ARG (Vite inlines env vars
+at build time, so a runtime variable arrives far too late), and nginx serves the
+SPA only, because the repo's config proxies to an `api` host that exists inside
+the compose network and nowhere else.
+
+The Slurm-backed endpoints — the xterm shell, real `sbatch`, engine zooms — need
+a Slurm container and do not work in this deployment. Everything else does; the
+API only shells out to Slurm at request time, which is why it boots without it.
+
 ## The explainers
 
 Each project has an interactive page at `/works/<id>` built around live
 simulations rather than diagrams of simulations:
 
-- **hpc-sim** — FCFS and EASY-backfill run side by side on one job stream, with
-  the head job's *reservation* drawn, so you can see that backfill only jumps a
-  job ahead when it provably cannot delay the promise already made.
+- **hpc-sim** — four scenes over one genuinely coupled simulator
+  (`src/sim-hpc.js`: workload, scheduler, fabric, compute, storage, thermal,
+  failure). Backfill against FCFS on an identical seeded stream; locality-blind
+  against topology-aware placement, with spine load as the consequence;
+  a cooling failure that throttles rather than stops, so utilisation stays high
+  while completions collapse; and a checkpoint-interval sweep with an optimum in
+  the middle.
 - **immortal-daemon** — orders move through the saga while you break things,
   and the invariant oracle re-evaluates live; a passive operator accumulates
   violations a competent one prevents. A second scene forks a snapshot into a

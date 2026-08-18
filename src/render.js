@@ -359,6 +359,17 @@ footer a{color:var(--accent)}
 }
 @media (prefers-reduced-motion:reduce){.pulse{animation:none}}
 
+/* The one thing on an explainer that is not a diagram: a door to the real
+   deployed application. It gets the weight to match. */
+.livecta{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:30px;
+  align-items:center; margin:calc(40px * var(--d)) 0 0;
+  border-top:2px solid var(--accent); border-bottom:1px solid var(--hairline);
+  padding:calc(28px * var(--d)) 0}
+.livecta h2{font-size:clamp(24px,3.2vw,42px)}
+.btn.big{margin-top:0; font-size:11px; padding:15px 24px; white-space:nowrap;
+  border-width:2px}
+@media (max-width:900px){.livecta{grid-template-columns:minmax(0,1fr); gap:18px}}
+
 /* ---------------------------------------------------------- explainer ---- */
 .scene{margin:calc(52px * var(--d)) 0 0; padding-top:calc(34px * var(--d));
   border-top:1px solid var(--hairline)}
