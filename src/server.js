@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 const SRC_DIR = path.dirname(fileURLToPath(import.meta.url));
 
-import { DEFAULT_GENOME, applyProposal, reflexProposal } from './genome.js';
+import { DEFAULT_GENOME, applyProposal, reflexProposal, auditProposal } from './genome.js';
+import { emptyMind, restoreMind, parseDecision, decide, arcProgress } from './mind.js';
 import * as monster from './monster.js';
 import { home, works, dossier, lab, project, notFound } from './pages.js';
 import { PROJECTS } from './content.js';
@@ -40,6 +41,7 @@ const STATE_FILE = DATA_DIR ? path.join(DATA_DIR, 'genome.json') : null;
 const state = {
   genome: { ...DEFAULT_GENOME },
   history: [],
+  mind: emptyMind(),
   alive: false,
   nextAt: Date.now() + PERIOD_MS,
 };
@@ -53,6 +55,7 @@ function load() {
     const { genome } = applyProposal(DEFAULT_GENOME, raw.genome);
     state.genome = { ...genome, rev: raw.genome?.rev ?? 0, by: raw.genome?.by ?? 'genesis', at: raw.genome?.at ?? null };
     state.history = Array.isArray(raw.history) ? raw.history.slice(0, HISTORY_MAX) : [];
+    state.mind = restoreMind(raw.mind);
     console.log(`[state] restored rev ${state.genome.rev} with ${state.history.length} operations`);
   } catch {
     console.log('[state] no prior state; starting from the original cast');
@@ -65,7 +68,7 @@ function save() {
     // Write-then-rename: a container killed mid-write must not leave behind a
     // truncated genome that fails to parse on the next boot.
     const tmp = `${STATE_FILE}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ genome: state.genome, history: state.history }, null, 2));
+    fs.writeFileSync(tmp, JSON.stringify({ genome: state.genome, history: state.history, mind: state.mind }, null, 2));
     fs.renameSync(tmp, STATE_FILE);
   } catch (e) {
     console.error('[state] could not persist:', e.message);
@@ -89,10 +92,24 @@ function broadcast(event, data) {
 const publicState = () => ({
   genome: state.genome,
   history: state.history.slice(0, 12),
+  mind: publicMind(),
   alive: state.alive,
   nextAt: state.nextAt,
   operating,
 });
+
+// What visitors may see of the mind: all of it, minus the guard audit, with
+// the arc's progress measured against the live body.
+const publicMind = () => {
+  const m = state.mind;
+  const p = m.arc ? arcProgress(state.genome, m.arc) : null;
+  return {
+    convictions: m.convictions,
+    arc: m.arc ? { ...m.arc, progress: p } : null,
+    chronicle: m.chronicle.slice(0, 12),
+    journal: m.journal.slice(0, 12),
+  };
+};
 
 // ------------------------------------------------------------ the hour ----
 
@@ -116,6 +133,7 @@ async function runOperation(trigger) {
   let proposal = null;
   let meta = null;
   let reason = null;
+  let decision = null;
 
   broadcast('operation:start', { trigger, at: new Date().toISOString() });
 
@@ -124,10 +142,11 @@ async function runOperation(trigger) {
     // deliberating; the hourly one has nobody waiting on it, so it does not
     // need the extra machinery.
     const r = trigger === 'summon'
-      ? await monster.proposeStream(state.genome, state.history,
+      ? await monster.proposeStream(state.genome, state.history, state.mind,
           (d) => broadcast('operation:delta', d))
-      : await monster.propose(state.genome, state.history);
-    proposal = r.proposal;
+      : await monster.propose(state.genome, state.history, state.mind);
+    decision = parseDecision(r.proposal);
+    proposal = decision.patch;
     meta = r.meta;
     by = meta.model;
     state.alive = true;
@@ -135,8 +154,10 @@ async function runOperation(trigger) {
     reason = e.message;
     state.alive = false;
     console.warn(`[operate] monster unavailable (${reason}); falling back to reflex`);
-    proposal = reflexProposal(state.genome, Math.floor(Date.now() / PERIOD_MS));
+    // Reflexes are not thought, but they remember where they were going.
+    proposal = reflexProposal(state.genome, Math.floor(Date.now() / PERIOD_MS), state.mind.arc);
   }
+  const audit = decision ? auditProposal(proposal) : [];
 
   let { genome, changed } = applyProposal(state.genome, proposal);
 
@@ -144,7 +165,7 @@ async function runOperation(trigger) {
   // visibly different every hour. If the model proposed nothing usable, twitch.
   if (changed.length === 0) {
     console.warn('[operate] proposal changed nothing; twitching instead');
-    const twitch = applyProposal(state.genome, reflexProposal(state.genome, Date.now()));
+    const twitch = applyProposal(state.genome, reflexProposal(state.genome, Date.now(), state.mind.arc));
     genome = twitch.genome;
     changed = twitch.changed;
     by = by === 'reflex' ? 'reflex' : `${by} (empty → reflex)`;
@@ -153,6 +174,20 @@ async function runOperation(trigger) {
   genome.rev = state.genome.rev + 1;
   genome.by = by;
   genome.at = new Date().toISOString();
+
+  // Fold the operation into the mind. Arcs are measured against the body as
+  // it now is, not as the model described it.
+  let events = [];
+  try {
+    const out = decide(state.mind, {
+      decision, genome, rev: genome.rev, at: genome.at, by, audit, reflex: !decision,
+    });
+    out.mind.journal[0].note = genome.note || '';
+    state.mind = out.mind;
+    events = out.events;
+  } catch (e) {
+    console.error('[mind] could not fold operation:', e.message);
+  }
 
   state.genome = genome;
   state.history.unshift({
@@ -164,13 +199,15 @@ async function runOperation(trigger) {
     ms: meta?.ms ?? Date.now() - t0,
     trigger,
     error: reason,
+    arc: state.mind.arc?.title || null,
+    events,
   });
   state.history = state.history.slice(0, HISTORY_MAX);
   state.nextAt = Date.now() + PERIOD_MS;
   save();
 
   broadcast('genome', publicState());
-  console.log(`[operate] rev ${genome.rev} by ${by}: ${changed.join(', ')} (${Date.now() - t0} ms)`);
+  console.log(`[operate] rev ${genome.rev} by ${by}: ${changed.join(', ')} (${Date.now() - t0} ms)${events.length ? ` | ${events.join('; ')}` : ''}`);
   return { rev: genome.rev, by, changed };
 }
 
@@ -233,7 +270,7 @@ const send = (res, code, type, body, extra = {}) => {
 // The browser recomputes the stylesheet with the very same modules the server
 // uses, so the clamps and the contrast floor have exactly one implementation.
 // Only these files are reachable -- it is an allowlist, not a directory server.
-const CLIENT_MODULES = new Set(['genome.js', 'ascii.js', 'content.js', 'render.js',
+const CLIENT_MODULES = new Set(['genome.js', 'ascii.js', 'carving.js', 'content.js', 'render.js',
   'lumens.js', 'client.js', 'ascii-gen.js', 'sim-hpc.js', 'viz-common.js', 'viz-hpc-sim.js', 'viz-immortal-daemon.js',
   'viz-modernbert.js', 'viz-populace.js']);
 
@@ -284,7 +321,7 @@ const server = http.createServer(async (req, res) => {
 
       case '/api/genome':
         return send(res, 200, 'application/json', JSON.stringify({
-          genome: state.genome, history: state.history, alive: state.alive, nextAt: state.nextAt,
+          genome: state.genome, history: state.history, mind: publicMind(), alive: state.alive, nextAt: state.nextAt,
         }, null, 2));
 
       // Manual trigger, for demonstrating the thing without waiting an hour.

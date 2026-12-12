@@ -8,8 +8,8 @@
 // model can swing the hue right around the wheel each hour and the page stays
 // coherent -- which a four-accent scheme does not.
 
-import { palette } from './genome.js';
-import { bustById } from './ascii.js';
+import { palette, effective } from './genome.js';
+import { carving } from './carving.js';
 import { ornament, frieze } from './ascii-gen.js';
 import { ME } from './content.js';
 
@@ -24,6 +24,21 @@ const DISPLAY = {
   serif: `"Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif`,
   grotesk: `"Helvetica Neue", Inter, system-ui, -apple-system, "Segoe UI", Arial, sans-serif`,
   mono: MONO,
+};
+
+// Reading faces for paragraphs. Labels stay monospace whatever this says: the
+// small capitals are the system's spine.
+const BODY = {
+  mono: MONO,
+  serif: `"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif`,
+  grotesk: `"Helvetica Neue", Inter, system-ui, -apple-system, "Segoe UI", Arial, sans-serif`,
+};
+const WEIGHT = { light: 300, regular: 400, bold: 700 };
+const RULES = {
+  hairline: '1px solid var(--hairline)',
+  double: '3px double var(--hairline)',
+  dotted: '1px dotted var(--accent)',
+  stitched: '1px dashed var(--accent)',
 };
 
 const FRAMES = {
@@ -55,7 +70,78 @@ function washLayer(g, p) {
   }
 }
 
-export function stylesheet(g) {
+// The structural genes, as CSS. Order is set with grid `order`, never by
+// moving markup: document (and tab) order stays fixed, the server render and the
+// live client restyle agree, and a page without JavaScript gets the same result.
+function structure(g) {
+  const order = String(g.homeOrder || 'field-placard-collection').split('-');
+  const f = /^[a-z0-9-]+$/.test(g.featured || '') ? g.featured : '';
+  const cols = g.indexStyle === 'cards' ? 'repeat(auto-fit,minmax(250px,1fr))'
+    : g.indexStyle === 'columns' ? 'repeat(2,minmax(0,1fr))' : 'minmax(0,1fr)';
+  return `
+.flow{display:grid; grid-template-columns:minmax(0,1fr)}
+${order.map((name, i) => `.blk-${name}{order:${i}}`).join(' ')}
+.index,.specs{display:grid; grid-template-columns:${cols}; column-gap:30px}
+.specs{grid-template-columns:minmax(0,1fr)}
+${f ? `.entry[data-id="${f}"],.spec[data-id="${f}"]{order:-1}` : ''}
+${f && g.spotlight ? `.entry[data-id="${f}"]{grid-column:1 / -1; border-top:2px solid var(--accent)}
+.entry[data-id="${f}"] h3{font-size:clamp(30px,4.6vw,62px)}
+.entry[data-id="${f}"] .num{opacity:.75}
+.entry[data-id="${f}"] p{font-size:15px; color:var(--ink)}
+.spec[data-id="${f}"]{border-top:2px solid var(--accent)}
+.spec[data-id="${f}"] h3{font-size:clamp(30px,4.6vw,62px)}` : ''}
+${g.indexStyle === 'cards' ? `.index{gap:18px; margin-top:22px}
+.entry{border:${FRAMES[g.border] || FRAMES.hairline}; border-radius:var(--radius); padding:22px;
+  grid-template-columns:minmax(0,1fr); gap:10px}` : ''}
+${g.worksLayout === 'ledger' ? '.spec{grid-template-columns:minmax(0,1fr); gap:10px; padding:36px 0}\n.spec pre.motif{display:none}' : ''}`;
+}
+
+function kickers(g) {
+  if (g.kickerStyle === 'bracket') return `.kicker{padding-left:0}
+.kicker::before{content:"[\\00a0"; position:static; width:auto; height:auto; background:none; opacity:.7}
+.kicker::after{content:"\\00a0]"; opacity:.7}`;
+  if (g.kickerStyle === 'numbered') return `body{counter-reset:kick}
+.kicker{padding-left:0; counter-increment:kick}
+.kicker::before{content:"\\00a7\\00a0" counter(kick, decimal-leading-zero) "\\00a0\\00a0\\2014\\00a0\\00a0";
+  position:static; width:auto; height:auto; background:none; opacity:.75}`;
+  return '';
+}
+
+function hovers(g) {
+  switch (g.hoverMode) {
+    case 'shift': return `.entry,.nav a,.btn{transition:transform calc(var(--t) * .4) ease}
+.entry:hover{transform:translateX(8px)} .nav a:hover{transform:translateX(5px)} .btn:hover{transform:translateY(-2px)}`;
+    case 'underline': return `.entry:hover h3,.nav a:hover span:first-child{text-decoration:underline;
+  text-decoration-thickness:2px; text-underline-offset:6px}`;
+    case 'invert': return `.entry:hover{background:var(--accent)} .entry:hover h3,.entry:hover .num,.entry:hover p{color:var(--on-accent); opacity:1}`;
+    default: return '';
+  }
+}
+
+function entrances(g) {
+  if (!g.entrance || g.entrance === 'none') return '';
+  const from = g.entrance === 'fade' ? 'opacity:0' : 'opacity:0; transform:translateY(18px)';
+  const stagger = g.entrance === 'stagger'
+    ? [1, 2, 3, 4, 5, 6].map((i) => `.stage > :nth-child(${i}),.flow > :nth-child(${i}),.index > :nth-child(${i}){animation-delay:calc(var(--t) * ${(i * 0.18).toFixed(2)})}`).join('\n')
+    : '';
+  return `@media (prefers-reduced-motion:no-preference){
+@keyframes enter{from{${from}}}
+.stage > section,.flow > *,.index > .entry{animation:enter calc(var(--t) * 1.3) cubic-bezier(.2,.7,.2,1) both}
+${stagger}}`;
+}
+
+// Width of the name's longest word in em, measured in Chromium per face, case
+// and weight (italic does not change it; heading tracking does not reach the
+// h1). The title is capped so that word fits its column.
+const TITLE_EM = {
+  grotesk: { upper: { light: 4.86, regular: 4.86, bold: 5.53 }, title: { light: 4.50, regular: 4.50, bold: 5.01 } },
+  serif: { upper: { light: 4.82, regular: 4.82, bold: 4.99 }, title: { light: 3.54, regular: 3.54, bold: 3.82 } },
+  mono: { upper: { light: 4.14, regular: 4.14, bold: 4.14 }, title: { light: 4.14, regular: 4.14, bold: 4.14 } },
+};
+const heroFit = (g) => `${(100 / ((TITLE_EM[g.font]?.[g.caseMode]?.[g.displayWeight] ?? 5.6) + 0.1)).toFixed(2)}cqi`;
+
+export function stylesheet(genome) {
+  const g = effective(genome);
   const p = palette(g);
   const frame = FRAMES[g.border] || FRAMES.hairline;
   return `
@@ -63,7 +149,12 @@ export function stylesheet(g) {
   --paper:${p.paper}; --accent:${p.accent}; --accent2:${p.accent2};
   --ink:${p.ink}; --muted:${p.muted}; --link:${p.link};
   --on-accent:${p.onAccent}; --marble:${p.marble};
+  --rail:${p.rail}; --rail-end:${p.railEnd}; --rail-rule:${p.railRule}; --on-rail:${p.onRail};
   --hairline:${p.hairline}; --wash:${p.wash};
+  --body:${BODY[g.bodyFont] || MONO}; --weight:${WEIGHT[g.displayWeight] || 400};
+  --hs:${(g.heroScale ?? 1).toFixed(3)}; --lt:${(g.labelTracking ?? 1).toFixed(3)};
+  --os:${(g.ornamentScale ?? 1).toFixed(3)}; --rule:${RULES[g.ruleStyle] || RULES.hairline};
+  --frame:${frame};
   --radius:${g.radius}px; --glow:${g.glow}px; --tracking:${g.tracking}px;
   --display:${DISPLAY[g.font] || DISPLAY.serif};
   --seam:${g.seamAngle}deg;
@@ -83,8 +174,12 @@ export function stylesheet(g) {
 [hidden]{display:none !important}
 html{-webkit-text-size-adjust:100%}
 body{margin:0; background:var(--accent); color:var(--ink);
-  font-family:${MONO}; font-size:${g.bodySize.toFixed(1)}px; line-height:1.62;
+  font-family:var(--body); font-size:${g.bodySize.toFixed(1)}px; line-height:1.62;
+  font-variant-numeric:${g.numerals === 'oldstyle' ? 'oldstyle-nums proportional-nums' : 'lining-nums tabular-nums'};
   overflow-x:hidden;}
+/* Labels are the spine of the system and stay monospace whatever the body is. */
+.chip,.kicker,.nav a,.railfoot,.brand .sub,.pill,.btn,.tag,footer,.facts b,.skills b,.bustcap,
+.fieldcap,.summonmsg,.control,.knob label,table.log th,.preview,.stat span,.jobhead .org,.jobhead .when{font-family:${MONO}}
 
 /* ------------------------------------------------------------- shell ----- */
 /* The rail can sit on either side. Ordering the grid children rather than
@@ -105,7 +200,12 @@ ${g.railSide === 'right' ? '.rail{order:2}\n.stage{order:1}' : ''}
 .rail{position:sticky; top:14px; align-self:start; height:calc(100vh - 28px);
   display:flex; flex-direction:column; gap:calc(26px * var(--d));
   padding:calc(22px * var(--d)) 22px 18px;
-  color:var(--on-accent); overflow-y:auto}
+  color:var(--on-rail); overflow-y:auto;
+  ${g.railStyle === 'paper' ? `background:var(--paper); border-${g.railSide === 'right' ? 'left' : 'right'}:1px solid var(--rail-rule);`
+    : g.railStyle === 'outline' ? 'background:var(--paper); border:3px solid var(--rail-rule);'
+    : 'background:linear-gradient(var(--seam), var(--rail), var(--rail-end));'}}
+${g.railOrder === 'vitals-first' ? `.brand{order:-2}
+.railfoot{order:-1; margin-top:0 !important; border-top:0 !important; border-bottom:1px solid var(--on-rail); padding:0 0 14px !important}` : ''}
 .brand{padding:2px 0 0}
 .brand .mark{font-family:var(--display); font-size:27px; line-height:1.02;
   text-transform:uppercase; letter-spacing:var(--tracking); display:block}
@@ -113,28 +213,28 @@ ${g.railSide === 'right' ? '.rail{order:2}\n.stage{order:1}' : ''}
   opacity:.78; margin-top:9px; display:block}
 /* Section labels: a letter-spaced word over a hairline, not a filled chip.
    Boxes everywhere made the page read as a spec sheet. */
-.chip{display:block; color:var(--on-accent); opacity:.72; padding:0 0 8px;
-  border-bottom:1px solid var(--on-accent); font-size:9px; letter-spacing:3.4px;
+.chip{display:block; color:var(--on-rail); opacity:.72; padding:0 0 8px;
+  border-bottom:1px solid var(--on-rail); font-size:9px; letter-spacing:calc(3.4px * var(--lt));
   text-transform:uppercase}
 .railgroup{display:flex; flex-direction:column; gap:11px}
 .nav{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:2px}
 .nav a{display:flex; align-items:baseline; gap:9px; text-decoration:none;
-  color:var(--on-accent); font-size:11.5px; letter-spacing:2.2px;
+  color:var(--on-rail); font-size:11.5px; letter-spacing:calc(2.2px * var(--lt));
   text-transform:uppercase; padding:6px 0; opacity:.86}
-.nav a .lead{flex:1; border-bottom:1px dotted var(--on-accent); opacity:.4;
+.nav a .lead{flex:1; border-bottom:1px dotted var(--on-rail); opacity:.4;
   transform:translateY(-3px)}
 /* Must restate the colour: the global .num rule paints accent2, which is mixed
    for the paper stage and is effectively invisible against the solid rail. */
-.nav a .num{color:var(--on-accent); opacity:.72; font-size:10.5px}
+.nav a .num{color:var(--on-rail); opacity:.72; font-size:10.5px}
 .nav a:hover,.nav a.on{opacity:1}
 .nav a.on .lead{opacity:.85}
-.railfoot{margin-top:auto; border-top:1px solid var(--on-accent);
+.railfoot{margin-top:auto; border-top:1px solid var(--on-rail);
   padding-top:14px; font-size:10px; letter-spacing:1.5px; text-transform:uppercase;
   display:flex; flex-direction:column; gap:7px; opacity:.92}
 .railfoot .row{display:flex; justify-content:space-between; gap:10px}
 .railfoot b{font-weight:700}
 .pulse{display:inline-block; width:7px; height:7px; border-radius:50%;
-  background:var(--on-accent); margin-right:6px; vertical-align:middle;
+  background:var(--on-rail); margin-right:6px; vertical-align:middle;
   animation:beat 2.4s ease-in-out infinite}
 .pulse.off{opacity:.35; animation:none}
 @keyframes beat{0%,100%{opacity:1}50%{opacity:.2}}
@@ -152,25 +252,31 @@ ${g.railSide === 'right' ? '.rail{order:2}\n.stage{order:1}' : ''}
 ${g.scanlines ? `.stage::after{content:""; position:absolute; inset:0; pointer-events:none; z-index:0;
   background:repeating-linear-gradient(180deg, var(--wash) 0 1px, transparent 1px 5px);}` : ''}
 .stage > *{position:relative; z-index:1}
-hr.hr{border:0; border-top:1px solid var(--hairline); margin:calc(46px * var(--d)) 0}
+hr.hr{border:0; border-top:var(--rule); margin:calc(46px * var(--d)) 0}
 
 /* -------------------------------------------------------------- type ----- */
-h1,h2,h3{font-family:var(--display); font-weight:400; margin:0;
+h1,h2,h3{font-family:var(--display); font-weight:var(--weight); margin:0;
+  font-style:${g.italicDisplay ? 'italic' : 'normal'};
   text-transform:var(--case); letter-spacing:var(--tracking); color:var(--accent)}
 /* Scale is the whole composition. A title that merely sits above the text is a
    document; one that is four times the body size and overlaps the artwork is a
    poster. */
-h1{font-size:clamp(52px,10.5vw,148px); line-height:var(--display-line); letter-spacing:-.01em}
+h1{font-size:clamp(calc(52px * var(--hs)),calc(10.5vw * var(--hs)),calc(148px * var(--hs)));
+  line-height:var(--display-line); letter-spacing:-.01em;
+  text-shadow:${g.glow > 0.5 ? `0 0 ${g.glow.toFixed(1)}px color-mix(in srgb, var(--accent) 40%, transparent)` : 'none'}}
 h2{font-size:clamp(30px,4.6vw,62px); line-height:.96}
 h3{font-size:clamp(21px,2.3vw,31px); line-height:1.06}
 p{margin:0 0 15px; max-width:68ch}
 a{color:var(--link)}
 .lede{font-size:clamp(16px,1.35vw,19px); color:var(--ink); max-width:var(--measure);
   line-height:1.72}
+${g.textAlign === 'justify' ? '.lede,.stage p{text-align:justify; hyphens:auto; -webkit-hyphens:auto}' : ''}
+${g.dropCap ? `.placard .lede:first-of-type::first-letter{float:left; font-family:var(--display); color:var(--accent);
+  font-size:3.6em; line-height:.82; padding:.06em .1em 0 0; font-weight:var(--weight)}` : ''}
 .muted{color:var(--muted)}
 .small{font-size:12.5px}
 /* Floating label: hairline on the left, no box. */
-.kicker{display:inline-block; font-size:9px; letter-spacing:4px;
+.kicker{display:inline-block; font-size:9px; letter-spacing:calc(4px * var(--lt));
   text-transform:uppercase; color:var(--accent); margin-bottom:26px;
   padding-left:34px; position:relative}
 .kicker::before{content:""; position:absolute; left:0; top:.62em; width:24px;
@@ -198,10 +304,13 @@ a{color:var(--link)}
   ${g.heroArt === 'left' ? 'justify-self:start; margin-left:-4%;'
     : g.heroArt === 'behind' ? 'justify-self:center; opacity:.30;'
     : 'justify-self:end; margin-right:-4%;'}}
-.herotext{z-index:1; align-self:center;
-  ${g.heroArt === 'left' ? 'justify-self:end; text-align:right; max-width:min(680px,60%);'
-    : g.heroArt === 'behind' ? 'justify-self:center; text-align:center; max-width:min(760px,86%);'
-    : 'max-width:min(680px,60%);'}}
+.herotext{z-index:1; align-self:center; container-type:inline-size;
+  ${g.heroArt === 'left' ? 'justify-self:end; text-align:right; width:min(680px,60%);'
+    : g.heroArt === 'behind' ? 'justify-self:center; text-align:center; width:min(760px,86%);'
+    : 'width:min(680px,60%);'}}
+/* The name is one unbreakable word per line, so it must fit its column rather
+   than the viewport: at large heroScale it used to run off the frame. */
+.herotext h1{font-size:min(clamp(calc(52px * var(--hs)),calc(10.5vw * var(--hs)),calc(148px * var(--hs))), ${heroFit(g)})}
 ${g.heroArt === 'left' ? '.herotext .kicker{padding-left:0; padding-right:34px}\n.herotext .kicker::before{left:auto; right:0}' : ''}
 ${g.heroArt === 'behind'
   ? `/* Behind the title the carving is a ground, not an exhibit: its caption
@@ -212,12 +321,13 @@ ${g.heroArt === 'behind'
 /* ------------------------------------------------------------ ornament ---- */
 /* Generated, never drawn. See ascii-gen.js. */
 .frieze{color:var(--accent); opacity:.55; overflow:hidden; white-space:pre;
-  font-family:${MONO}; font-size:11px; line-height:1; margin:calc(40px * var(--d)) 0;
+  font-family:${MONO}; font-size:calc(11px * var(--os)); line-height:1; margin:calc(40px * var(--d)) 0;
   user-select:none}
+${g.friezeOn === false ? '.frieze{display:none}' : ''}
 .fieldband{position:relative; margin:calc(38px * var(--d)) 0;
   border-top:1px solid var(--hairline); border-bottom:1px solid var(--hairline);
   padding:14px 0; overflow:hidden; cursor:crosshair}
-.fieldband pre{margin:0; color:var(--accent); font-family:${MONO}; font-size:11px;
+.fieldband pre{margin:0; color:var(--accent); font-family:${MONO}; font-size:calc(11px * var(--os));
   line-height:1.02; white-space:pre; opacity:.72; user-select:none}
 .fieldband .fieldcap{position:absolute; right:0; bottom:0; font-size:8.5px;
   letter-spacing:2.4px; text-transform:uppercase; color:var(--muted);
@@ -241,6 +351,7 @@ ${g.heroArt === 'behind'
    from. The wrapper height is set in em from the real row count so the
    transform still occupies honest layout space. */
 .bustbox{font-size:calc(11px * ${g.bustScale}); overflow:hidden;
+  transform:rotate(${(g.bustTilt ?? 0).toFixed(2)}deg)${g.bustFlip ? ' scaleX(-1)' : ''};
   /* Feather the carving into the paper so it reads as a lit still rather than
      a pasted rectangle. Both properties: WebKit still wants the prefix. */
   -webkit-mask-image:radial-gradient(ellipse 74% 78% at 52% 44%, #000 46%, transparent 86%);
@@ -256,7 +367,7 @@ pre.bust{margin:0; color:var(--marble); font-family:${MONO}; font-size:1em;
    one hairline between entries and a lot of air. */
 .index{margin-top:8px}
 .entry{display:grid; grid-template-columns:auto minmax(0,1fr); gap:30px;
-  align-items:start; padding:34px 0; border-top:1px solid var(--hairline);
+  align-items:start; padding:34px 0; border-top:var(--rule);
   text-decoration:none; color:inherit}
 .entry:hover .num{opacity:.7}
 .entry:hover h3{opacity:.72}
@@ -265,11 +376,11 @@ pre.bust{margin:0; color:var(--marble); font-family:${MONO}; font-size:1em;
 .entry p{font-size:14px; margin:0; color:var(--muted); max-width:60ch}
 
 /* ---------------------------------------------------------- specimens ---- */
-.spec{border-top:1px solid var(--hairline); padding:52px 0; position:relative;
+.spec{border-top:var(--rule); padding:52px 0; position:relative;
   display:grid; grid-template-columns:auto minmax(0,1fr); gap:44px}
 .spec pre.motif{margin:0; color:var(--accent); font-family:${MONO}; font-size:11px;
   line-height:1.05; white-space:pre; opacity:.30}
-.spec .tag{display:block; font-size:9px; letter-spacing:3.2px; text-transform:uppercase;
+.spec .tag{display:block; font-size:9px; letter-spacing:calc(3.2px * var(--lt)); text-transform:uppercase;
   color:var(--accent2); margin:12px 0 20px}
 .facts{list-style:none; margin:18px 0 0; padding:16px 0 0; display:grid; gap:7px;
   border-top:1px solid var(--hairline)}
@@ -279,7 +390,7 @@ pre.bust{margin:0; color:var(--marble); font-family:${MONO}; font-size:1em;
   letter-spacing:1.6px; font-size:10px}
 .note{margin-top:14px; font-size:12px; color:var(--muted);
   border-left:2px solid var(--hairline); padding-left:12px; max-width:70ch}
-.btn{display:inline-block; margin-top:18px; font-size:10px; letter-spacing:2.4px;
+.btn{display:inline-block; margin-top:18px; font-size:10px; letter-spacing:calc(2.4px * var(--lt));
   text-transform:uppercase; text-decoration:none; color:var(--accent);
   border:1px solid var(--accent); padding:9px 16px}
 .btn:hover{background:var(--accent); color:var(--paper)}
@@ -324,9 +435,11 @@ pre.json{border:1px solid var(--hairline); border-radius:var(--radius); padding:
   overflow-x:auto; font-size:12px; color:var(--ink); font-family:${MONO};
   line-height:1.6; margin:0; background:var(--wash)}
 
-footer{margin-top:56px; padding-top:20px; border-top:1px solid var(--hairline);
-  color:var(--muted); font-size:11px; letter-spacing:1.4px; text-transform:uppercase;
-  display:flex; flex-wrap:wrap; gap:8px 22px}
+footer{margin-top:56px; padding-top:20px; border-top:var(--rule);
+  color:var(--muted); font-size:11px; letter-spacing:calc(1.4px * var(--lt)); text-transform:uppercase;
+  display:flex; flex-wrap:wrap; gap:8px 22px;
+  ${g.footerStyle === 'stacked' ? 'flex-direction:column;'
+    : g.footerStyle === 'colophon' ? 'flex-direction:column; align-items:center; text-align:center; border-top:0; padding-top:34px;' : ''}}
 footer a{color:var(--accent)}
 
 @media (max-width:900px){
@@ -338,7 +451,7 @@ footer a{color:var(--accent)}
      carving drops behind the text as a faint ground instead of beside it. */
   .hero{min-height:auto; padding:20px 0 34px}
   .heroart{margin-right:-18%; opacity:.20}
-  .herotext{max-width:100%}
+  .herotext{max-width:100%; width:100%}
   .bustbox{font-size:calc(8px * ${g.bustScale})}
   .bustcap{display:none}
   .entry{grid-template-columns:minmax(0,1fr); gap:6px}
@@ -422,6 +535,10 @@ footer a{color:var(--accent)}
 .knob input[type=checkbox]{width:18px; height:18px; padding:0; justify-self:start}
 .preview{display:inline-block; margin-left:10px; font-size:9px; letter-spacing:2.4px;
   text-transform:uppercase; color:var(--accent2)}
+${structure(g)}
+${kickers(g)}
+${hovers(g)}
+${entrances(g)}
 `.trim();
 }
 
@@ -504,8 +621,11 @@ export function fieldBand(g, cols = 200) {
 }
 
 // Canonical origin for absolute URLs (canonical, og:url, sitemap). Never taken from the Host header.
-export const SITE_ORIGIN = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(process.env.SITE_ORIGIN || '') ? process.env.SITE_ORIGIN : 'https://anotherdns.com';
-const VERIFY = [['google-site-verification', process.env.GOOGLE_SITE_VERIFICATION], ['msvalidate.01', process.env.BING_SITE_VERIFICATION]]
+// This module also runs in the browser (the client re-renders with it), where
+// there is no `process`; touching it at load time kills the whole client.
+const ENV = (typeof process !== 'undefined' && process.env) || {};
+export const SITE_ORIGIN = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(ENV.SITE_ORIGIN || '') ? ENV.SITE_ORIGIN : 'https://anotherdns.com';
+const VERIFY = [['google-site-verification', ENV.GOOGLE_SITE_VERIFICATION], ['msvalidate.01', ENV.BING_SITE_VERIFICATION]]
   .filter(([, v]) => v && /^[A-Za-z0-9_-]{8,120}$/.test(v));
 // JSON for a <script type="application/ld+json"> block: no way to close the script element.
 export const ldJson = (o) => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`;
@@ -539,7 +659,7 @@ ${meta.published ? `<meta property="article:published_time" content="${esc(meta.
 ${meta.modified ? `<meta property="article:modified_time" content="${esc(meta.modified)}">` : ''}
 ${VERIFY.map(([n, v]) => `<meta name="${n}" content="${esc(v)}">`).join('\n')}
 ${meta.head || ''}
-<meta name="theme-color" content="${palette(g).accent}">
+<meta name="theme-color" content="${palette(effective(g)).accent}">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#129513;</text></svg>">
 <style id="genome-css">${stylesheet(g)}</style>
 </head>
@@ -564,13 +684,13 @@ ${friezeBar(g)}
 }
 
 export function bustBlock(g) {
-  const b = bustById(g.bust);
+  const b = carving(g);
   const art = b.art.replace(/^\n/, '');
   const rows = art.split('\n').length;
   return `<div class="plate heroart">
   <div class="seam"></div>
   <div class="bustbox" style="height:${(rows * 1.34).toFixed(2)}em">
-    <pre class="bust" id="bust" data-bust="${esc(b.id)}" aria-hidden="true">${esc(art)}</pre>
+    <pre class="bust" id="bust" data-bust="${esc(b.key)}" aria-hidden="true">${esc(art)}</pre>
   </div>
   <div class="bustcap" id="bustcap">${esc(b.name)} &mdash; ${esc(b.caption)}</div>
 </div>`;

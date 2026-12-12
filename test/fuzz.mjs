@@ -1,7 +1,10 @@
 // Proves the claim the site makes on /lab: no proposal, however hostile, can
 // produce an unreadable page or escape the schema. Run: node test/fuzz.mjs
 
-import { DEFAULT_GENOME, applyProposal, palette, reflexProposal, SCHEMA } from '../src/genome.js';
+import { DEFAULT_GENOME, applyProposal, palette, reflexProposal, SCHEMA, effective } from '../src/genome.js';
+import { emptyMind, restoreMind, parseDecision, decide, arcProgress, briefing, LIMITS } from '../src/mind.js';
+import { carving, carvingLumens } from '../src/carving.js';
+import { LUMENS } from '../src/lumens.js';
 import { stylesheet } from '../src/render.js';
 import { ornament, frieze } from '../src/ascii-gen.js';
 import { home, works, dossier, lab } from '../src/pages.js';
@@ -37,6 +40,7 @@ for (const [i, h] of HOSTILE.entries()) {
   check(p.ratios.link >= 4.5, `#${i} link contrast ${p.ratios.link} < 4.5`);
   check(p.ratios.accentMin >= 3, `#${i} accent contrast ${p.ratios.accentMin} < 3`);
   check(p.ratios.onAccent >= 4.5, `#${i} rail-text contrast ${p.ratios.onAccent} < 4.5`);
+  check(p.ratios.onRail >= 4.5, `#${i} rail-shade contrast ${p.ratios.onRail} < 4.5`);
   check(genome.rev === DEFAULT_GENOME.rev, `#${i} rev was writable from a proposal`);
   check(genome.by === DEFAULT_GENOME.by, `#${i} by was writable from a proposal`);
   check(({}).polluted === undefined, `#${i} prototype pollution`);
@@ -49,7 +53,11 @@ for (const [i, h] of HOSTILE.entries()) {
     if (spec.kind === 'bool') check(typeof v === 'boolean', `#${i} ${k} not boolean`);
   }
   // Nothing the model wrote may survive into markup as active content.
-  const state = { genome, history: [{ rev: 1, at: new Date().toISOString(), by: 'test', changed: ['sat'], note: genome.note }], alive: true, nextAt: Date.now() + 1e6 };
+  const evil = '"><img src=x onerror=alert(1)></pre><script>x</script>';
+  const { mind } = decide(emptyMind(), { genome, rev: 1, at: 'x', by: evil, decision: parseDecision({
+    assess: evil, arc: { action: 'begin', title: evil, target: evil, why: evil, genes: { sat: 70, hueA: 10, ...h && typeof h === 'object' ? h : {} } },
+    convictions: { add: evil }, patch: h }) });
+  const state = { genome, mind, history: [{ rev: 1, at: new Date().toISOString(), by: 'test', changed: ['sat'], note: genome.note }], alive: true, nextAt: Date.now() + 1e6 };
   for (const [name, fn] of [['home', home], ['works', works], ['dossier', dossier], ['lab', lab]]) {
     const html = fn(state);
     let bodyHtml = html.slice(html.indexOf('</style>'));
@@ -71,7 +79,7 @@ for (const [i, h] of HOSTILE.entries()) {
     const TAGS = new Set(['html', 'head', 'meta', 'title', 'link', 'style', 'body', 'div',
       'nav', 'span', 'a', 'section', 'h1', 'h2', 'h3', 'p', 'ul', 'li', 'pre', 'article',
       'footer', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'b', 'aside', 'main', 'hr',
-      'button']);
+      'button', 'ol']);
     for (const m of bodyHtml.matchAll(/<\/?([a-zA-Z][a-zA-Z0-9]*)/g)) {
       check(TAGS.has(m[1].toLowerCase()), `#${i} ${name}: unexpected tag <${m[1]}> in body`);
     }
@@ -95,6 +103,10 @@ for (let i = 0; i < 4000; i++) {
   check(p.ratios.link >= 4.5, `walk ${i}: link contrast ${p.ratios.link}`);
   check(p.ratios.accentMin >= 3, `walk ${i}: accent contrast ${p.ratios.accentMin}`);
   check(p.ratios.onAccent >= 4.5, `walk ${i}: rail-text contrast ${p.ratios.onAccent}`);
+  check(p.ratios.onRail >= 4.5, `walk ${i}: rail-shade contrast ${p.ratios.onRail}`);
+  // Circadian flips invert without an operation; the flipped body must hold too.
+  const night = palette(effective(g, new Date('2026-01-01T10:00:00Z')));
+  check(night.ratios.ink >= 7 && night.ratios.onRail >= 4.5, `walk ${i}: circadian palette breaks contrast`);
   const css = stylesheet(g);
   check(!/NaN|undefined|Infinity/.test(css), `walk ${i}: bad value in stylesheet`);
   // The generated ornament must always produce clean, printable rows: the
@@ -126,6 +138,93 @@ for (const [key, spec] of Object.entries(SCHEMA)) {
     check(genome[key] === v, `${key}=${v} rejected`);
     const html = home({ genome, history: [], alive: false, nextAt: Date.now() });
     check(html.length > 3000 && !/NaN|undefined/.test(stylesheet(genome)), `${key}=${v} rendered badly`);
+  }
+}
+
+console.log('4. mind');
+{
+  const g0 = { ...DEFAULT_GENOME, rev: 10 };
+  // Hostile decisions never throw and never widen the mind past its limits.
+  const JUNK = [null, 42, 'x', [], { arc: 'begin' }, { arc: { action: 'begin', genes: { sat: 70 } } },
+    { arc: { action: 'begin', title: 'x', genes: { nope: 1, __proto__: 2, rev: 3 } } },
+    { arc: { action: 'begin', title: 'A'.repeat(900), steps: 1e9, genes: Object.fromEntries(Object.keys(SCHEMA).map((k) => [k, DEFAULT_GENOME[k]])) } },
+    { convictions: { add: 'C'.repeat(900), drop: -5, revise: { n: 99, text: 'x' } } },
+    { convictions: { drop: 'all', revise: 'x', add: { toString: () => 'obj' } } }];
+  let m = emptyMind();
+  for (const [i, j] of JUNK.entries()) {
+    try {
+      m = decide(m, { decision: parseDecision(j), genome: g0, rev: 10 + i, at: 'now', by: 'fuzz' }).mind;
+    } catch (e) { check(false, `junk decision #${i} threw: ${e.message}`); }
+  }
+  check(m.arc === null || (m.arc.title.length <= LIMITS.title && m.arc.steps <= LIMITS.maxSteps
+    && Object.keys(m.arc.genes).length <= LIMITS.maxGenes), 'arc escaped its limits');
+  check(m.convictions.every((c) => c.text.length <= LIMITS.conviction), 'conviction escaped its length');
+  check(m.arc === null || !('rev' in m.arc.genes) && !('nope' in m.arc.genes), 'arc accepted non-genes');
+
+  // Six convictions maximum; a seventh is refused, not silently replaced.
+  m = emptyMind();
+  for (let i = 0; i < 9; i++) m = decide(m, { decision: parseDecision({ convictions: { add: `belief ${i}` } }), genome: g0, rev: i, at: 'now', by: 't' }).mind;
+  check(m.convictions.length === LIMITS.convictions, `held ${m.convictions.length} convictions`);
+
+  // An arc measured against the real body: declaring victory early is recorded as such.
+  m = decide(emptyMind(), { decision: parseDecision({ arc: { action: 'begin', title: 'Night', genes: { sat: 62, invert: true, hueA: 200 }, steps: 3 } }), genome: g0, rev: 11, at: 'now', by: 't' }).mind;
+  check(m.arc?.title === 'Night', 'arc did not begin');
+  let r = decide(m, { decision: parseDecision({ arc: { action: 'complete', why: 'bored' } }), genome: g0, rev: 12, at: 'now', by: 't' });
+  check(r.mind.arc === null && r.mind.chronicle[0].outcome === 'declared', `early completion recorded as ${r.mind.chronicle[0]?.outcome}`);
+  const reached = { ...g0, sat: 63, invert: true, hueA: 195 };
+  check(arcProgress(reached, m.arc).fidelity === 1, 'tolerance on reached genes');
+  r = decide(m, { decision: parseDecision({ arc: { action: 'complete' } }), genome: reached, rev: 12, at: 'now', by: 't' });
+  check(r.mind.chronicle[0].outcome === 'completed', 'true completion not recorded');
+
+  // Ignored arcs lapse; reflexes advance the arc's genes toward their targets.
+  let lm = m;
+  for (let i = 0; i < 8; i++) lm = decide(lm, { decision: parseDecision({ arc: { action: 'continue' } }), genome: g0, rev: 20 + i, at: 'now', by: 't' }).mind;
+  check(lm.arc === null && lm.chronicle[0]?.outcome === 'lapsed', 'overdue arc did not lapse');
+  let rg = { ...g0 };
+  for (let i = 0; i < 6; i++) rg = applyProposal(rg, reflexProposal(rg, 1000 + i, m.arc)).genome;
+  check(arcProgress(rg, m.arc).done >= 2, `reflexes ignored the arc (${arcProgress(rg, m.arc).done}/3)`);
+
+  // A mind from disk is re-validated; the briefing renders for every state.
+  const restored = restoreMind({ arc: { title: 'x', genes: { nope: 1 } }, convictions: 'many', journal: [{ assess: 5 }] });
+  check(restored.arc === null && Array.isArray(restored.convictions), 'restoreMind trusted disk');
+  for (const mm of [emptyMind(), m, lm, r.mind]) {
+    const b = briefing({ genome: g0, history: [{ rev: 9, by: 't', changed: ['sat'], note: 'n' }], mind: mm });
+    check(typeof b === 'string' && b.length > 200 && !/undefined|NaN/.test(b), 'briefing rendered badly');
+  }
+
+  // Chimeras: every pair and seam renders, and glyphs and lumens stay aligned.
+  const busts = SCHEMA.bust.of;
+  for (const a of busts) for (const b of busts) for (const stitch of SCHEMA.stitch.of) {
+    const cg = applyProposal(DEFAULT_GENOME, { bust: a, bustB: b, stitch, stitchAt: 0.3 }).genome;
+    const c = carving(cg);
+    const lum = carvingLumens(LUMENS, cg);
+    const ra = c.art.replace(/^\n/, '').split('\n').length;
+    const rl = lum ? lum.replace(/^\n/, '').split('\n').length : ra;
+    check(c.art.length > 50 && ra === rl, `chimera ${a}+${b}:${stitch} rows ${ra} vs lumens ${rl}`);
+    if (stitch !== 'none' && a !== b) {
+      // Cell for cell: a suture in the glyphs is a groove in the lumens.
+      const G = c.art.replace(/^\n/, '').split('\n'), Lr = lum.replace(/^\n/, '').split('\n');
+      let off = 0;
+      G.forEach((row, y) => [...row].forEach((ch, x) => { if ('|+-/'.includes(ch) && Lr[y][x] !== 'K' && Lr[y][x] !== '.') off++; }));
+      check(off === 0, `chimera ${a}+${b}:${stitch} ${off} sutures misaligned with lumens`);
+    }
+  }
+}
+
+console.log('5. browser-safe modules');
+{
+  // Modules served to the browser must not touch Node globals at load time; one
+  // unguarded process.env once silently killed the entire client.
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
+  const list = [...src.match(/CLIENT_MODULES = new Set\(\[([\s\S]*?)\]\)/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  check(list.length > 5, 'could not read CLIENT_MODULES');
+  for (const name of list) {
+    const code = fs.readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    const bare = code.replace(/typeof process !== 'undefined' && process\.env/g, '');
+    check(!/\bprocess\./.test(bare), `${name}: unguarded process.* in a browser module`);
+    check(!/from 'node:|require\(/.test(code), `${name}: node-only import in a browser module`);
   }
 }
 

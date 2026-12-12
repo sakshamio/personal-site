@@ -10,9 +10,9 @@
 // what the server would have allowed.
 
 import { stylesheet, bustBlock } from '/js/render.js';
-import { SCHEMA, applyProposal, palette } from '/js/genome.js';
+import { SCHEMA, applyProposal, palette, effective, isNight } from '/js/genome.js';
 import { LUMENS, ALPHABET } from '/js/lumens.js';
-import { bustById } from '/js/ascii.js';
+import { carving, carvingLumens } from '/js/carving.js';
 import { ornament } from '/js/ascii-gen.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -44,6 +44,7 @@ function paint(g) {
     band.dataset.density = String(g.ornamentDensity);
     band.dataset.seed = String(Math.round(g.ornamentSeed));
     band.dataset.speed = String(g.restlessness);
+    band.dataset.pull = String(g.cursorPull ?? 1);
     band.hidden = !g.fieldOn;
     drawField();
   }
@@ -84,6 +85,7 @@ function armField() {
         kind: d.kind, rows: Number(d.rows) || 8, ramp: d.ramp,
         density: Number(d.density) || 0.5, seed: Number(d.seed) || 1,
         speed: Number(d.speed) || 0.4,
+        pull: d.pull === undefined ? 1 : Number(d.pull),
       };
     },
   };
@@ -119,8 +121,15 @@ function armField() {
 
 function drawField() {
   if (!fieldState) return;
-  const { pre, cols, focus, phase } = fieldState;
+  const { pre, cols, phase } = fieldState;
   const o = fieldState.read();
+  // cursorPull is how far the pattern is allowed to follow the pointer: at 0
+  // it ignores the visitor entirely, at 1 it bends all the way to them.
+  const k = Math.min(1, Math.max(0, Number.isFinite(o.pull) ? o.pull : 1));
+  const focus = {
+    x: 0.5 + (fieldState.focus.x - 0.5) * k,
+    y: 0.5 + (fieldState.focus.y - 0.5) * k,
+  };
   pre.textContent = ornament(o.kind, cols, o.rows, {
     density: o.density, seed: o.seed, ramp: o.ramp, phase, focus,
   }).join('\n');
@@ -174,15 +183,15 @@ async function armScenes() {
 function paintBust(g) {
   const host = $('.plate.heroart');
   if (!host) return;
-  const b = bustById(g.bust);
-  if ($('#bust')?.dataset.bust !== b.id) {
+  const c = carving(g);
+  if ($('#bust')?.dataset.bust !== c.key) {
     // A different carving: replace the whole plate, then re-arm relighting.
     host.outerHTML = bustBlock(g);
     field = null;
   }
   const box = $('.bustbox');
   if (box) {
-    const rows = bustById(g.bust).art.replace(/^\n/, '').split('\n').length;
+    const rows = c.art.replace(/^\n/, '').split('\n').length;
     box.style.height = `${(rows * 1.34).toFixed(2)}em`;
   }
 }
@@ -190,12 +199,12 @@ function paintBust(g) {
 function paintContrast(g) {
   const list = $('#contrast');
   if (!list) return;
-  const r = palette(g).ratios;
+  const r = palette(effective(g)).ratios;
   const rows = [
     ['Body text', r.ink, 7, 'AAA needs 7:1'],
     ['Secondary', r.muted, 4.5, 'AA needs 4.5:1'],
     ['Links', r.link, 4.5, 'AA needs 4.5:1'],
-    ['Rail text', r.onAccent, 4.5, 'on the solid accent, needs 4.5:1'],
+    ['Rail text', r.onRail ?? r.onAccent, 4.5, 'on the rail, both ends of its shade, needs 4.5:1'],
     ['Weakest accent', r.accentMin, 3, 'display and non-text, needs 3:1'],
   ];
   list.innerHTML = rows.map(([label, got, need, note]) =>
@@ -212,8 +221,10 @@ function paintContrast(g) {
 const RAMP = ' ░▒▓█';
 let field = null;
 
-function buildField(id) {
-  const raw = LUMENS[id];
+function buildField() {
+  // A chimera is relit as one surface: the two luminance fields are stitched
+  // exactly as the glyphs were, sutures included.
+  const raw = shown ? carvingLumens(LUMENS, shown) : null;
   if (!raw) return null;
   const rows = raw.replace(/^\n/, '').split('\n');
   const h = rows.length;
@@ -235,7 +246,7 @@ function buildField(id) {
 function relight(lx, ly) {
   const pre = $('#bust');
   if (!pre) return;
-  if (!field) field = buildField(pre.dataset.bust);
+  if (!field) field = buildField();
   if (!field) return;
   const { w, h, lum, inside } = field;
 
@@ -538,6 +549,14 @@ try {
   armKeys();
   armScenes();
   connect();
+  // A circadian body changes at dusk and dawn in Los Angeles without an
+  // operation, so the page checks once a minute and repaints when it turns.
+  let night = isNight(new Date());
+  setInterval(() => {
+    const now = isNight(new Date());
+    if (now !== night && shown && shown.circadian && shown.circadian !== 'off') paint(shown);
+    night = now;
+  }, 60_000);
   document.documentElement.dataset.live = 'on';
 } catch (err) {
   console.warn('[client] interactive layer failed; the page is still fine', err);

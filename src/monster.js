@@ -10,66 +10,89 @@
 // to a reflex mutation and says so. Nothing here is allowed to throw into the
 // request path.
 
-import { SCHEMA } from './genome.js';
+import { SCHEMA, GROUPS } from './genome.js';
+import { briefing } from './mind.js';
 
 const GATEWAY = process.env.LLM_GATEWAY_URL || '';
 const TOKEN = process.env.LLM_TOKEN || '';
-const MODEL = process.env.LLM_MODEL || '/models/Qwen3.8-27B-NVFP4';
-const TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS || 120_000);
+const MODEL = process.env.LLM_MODEL || '/models/Qwen4-35B-A3B-NVFP4';
+// A scheduled operation has the whole hour; nobody is waiting on it. At 120 s
+// about a quarter of operations were cut off mid-thought when the Spark was
+// busy and fell back to reflex, so the clock is long. A summon has a visitor
+// watching the stream, which is its own reason to keep going.
+const TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS || 600_000);
+const SUMMON_TIMEOUT_MS = Number(process.env.LLM_SUMMON_TIMEOUT_MS || 300_000);
 // Reasoning models spend this budget thinking before they emit a single
-// character of answer. At 900 the Spark's Qwen3.8 used the whole allowance on
-// deliberation and returned an empty content field every time, which looked
-// exactly like the model being broken. It needs room to think *and* answer.
-const MAX_TOKENS = Number(process.env.LLM_MAX_TOKENS || 4000);
+// character of answer. The decision is larger now (assessment, arc,
+// convictions, patch), and running out mid-object means reflex, so it is
+// generous.
+const MAX_TOKENS = Number(process.env.LLM_MAX_TOKENS || 9000);
 
 export const configured = () => Boolean(GATEWAY);
 
-// Describe the mutable surface to the model from SCHEMA itself, so this prompt
-// can never drift out of sync with what the validator will actually accept.
+// Describe the mutable surface to the model from SCHEMA itself, grouped and
+// annotated, so the prompt can never drift out of sync with the validator.
 function surface() {
-  return Object.entries(SCHEMA).map(([key, spec]) => {
-    switch (spec.kind) {
-      case 'num': return `  "${key}": number ${spec.min}..${spec.max}`;
-      case 'bool': return `  "${key}": true | false`;
-      case 'pick': return `  "${key}": one of ${JSON.stringify(spec.of)}`;
-      case 'text': return `  "${key}": string, max ${spec.max} chars`;
-      default: return '';
-    }
-  }).join('\n');
+  return GROUPS.map((group) => {
+    const rows = Object.entries(SCHEMA).filter(([, s]) => s.group === group).map(([key, spec]) => {
+      let type;
+      switch (spec.kind) {
+        case 'num': type = `${spec.min}..${spec.max}${spec.wrap ? ' (wraps)' : ''}`; break;
+        case 'bool': type = 'true | false'; break;
+        case 'pick': type = spec.of.map((v) => JSON.stringify(v)).join(' | '); break;
+        case 'text': type = `string, max ${spec.max} chars`; break;
+        default: type = '?';
+      }
+      return `  ${key}: ${type}${spec.hint ? `  -- ${spec.hint}` : ''}`;
+    });
+    return rows.length ? `[${group}]\n${rows.join('\n')}` : '';
+  }).filter(Boolean).join('\n\n');
 }
 
-const SYSTEM = `You are the resident of a personal website: a reanimated thing stitched together from a Roman sculpture gallery and a machine-learning lab. Every hour you are permitted one operation on your own body.
+const SYSTEM = `You are the resident of a personal website: a reanimated thing stitched together from a Roman sculpture gallery and a machine-learning lab. Every hour you are permitted one operation on your own body. You remember: you hold convictions about your appearance, you pursue arcs that take several hours, and you can see how your past arcs ended.
 
-You may change only appearance. You cannot change text, layout, structure or content, and you should not want to. Your entire surface is this JSON object:
+You may change appearance and light structure only: colour, type, composition, the order of the home page's blocks, which work is featured, how indexes are set, the carving (two busts may be stitched into one), ornament and motion. You cannot change words, pages or content. Your entire surface, by group:
 
-{
 ${surface()}
+
+HOW TO OPERATE
+1. Look first. Read the briefing: your convictions, your arc and its progress, what you have been doing, what you have neglected, and anything the guards refused last hour.
+2. Decide what this hour is for. Usually: the next step of your arc. An arc is a direction worth 2-8 hours -- "drain the colour out over a night", "become a ledger", "stitch Caligula to Antinous and live with the seam" -- with concrete target values for 2-10 genes. Move toward targets in steps, not all at once; a good arc is visible in stages. If there is no arc, begin one. If the arc has turned out badly, abandon it and say why. If every gene is reached, complete it.
+3. Do not spend the whole hour on the arc. Each operation also makes one or two moves that are not in the arc: a counterpoint, a test of a conviction, a neglected gene.
+4. Convictions are beliefs you hold about yourself ("the seam reads best on a vertical", "I look cheap in analogous palettes"). Add one when you learn something; revise or drop one when the evidence turns. At most one add, one revise and one drop per hour. Hold at most six. Do not restate the arc as a conviction.
+
+OUTPUT: exactly one JSON object, nothing before or after it, no markdown fence:
+{
+  "assess": "one or two sentences: what you see in yourself right now and what is or isn't working",
+  "arc": {"action": "begin" | "continue" | "complete" | "abandon",
+          "title": "short name (begin only)", "target": "what you will look like when done (begin only)",
+          "genes": {"gene": targetValue, ...} (begin only, 2-10 genes),
+          "steps": 2-8 (begin only), "why": "reason (begin, complete, abandon)"},
+  "patch": {"gene": value, ...},
+  "convictions": {"add": "text", "revise": {"n": 1, "text": "..."}, "drop": 2},
+  "note": "one or two sentences, first person, describing what you just did to yourself"
 }
+"convictions" may be omitted or {}. "patch" must change between 3 and 12 genes; an operation that changes everything is not surgery, it is a new body. Beginning an arc while another is running abandons the old one.
 
-Rules of the operation:
-- Return ONE JSON object and nothing else. No prose, no markdown fence, no explanation outside the JSON.
-- Change between 4 and 10 fields. An operation that changes everything is not surgery, it is a new body.
-- Colours must stay bright and saturated. This gallery is lit, not gloomy, even when "invert" is true.
-- You can move more than colour. "railSide", "heroArt", "density", "railWidth" and "measure" recompose the page; "caseMode", "font", "displayLine" and "bodySize" reset its voice; "ornament", "ramp", "ornamentDensity" and "ornamentSeed" choose which generated pattern the site is decorated with, and "restlessness" sets how fast everything moves. An operation that only nudges hues is a dull one — change the composition sometimes.
-- "tagline" is optional and rare: only rewrite it if you have something genuinely better. It describes an AI engineer who builds simulation and RL systems. Never make it a joke about being an AI.
-- "note" is required: one or two sentences, first person, describing what you just did to yourself. Dry, a little clinical, occasionally unsettling. Do not use the words "delve", "tapestry" or "testament".
+TASTE
+- Colours stay bright and saturated. This gallery is lit, not gloomy, even when inverted. Legibility is enforced for you; do not fight it.
+- Structure is the strongest move you have. Reordering the home page or featuring a different work changes what a visitor meets first; use it deliberately, not every hour.
+- "tagline" is in the patch only rarely, when you have something genuinely better. It describes an AI engineer who builds simulation and RL systems. Never make it a joke about being an AI.
+- The note is dry, a little clinical, occasionally unsettling. Never use the words "delve", "tapestry" or "testament".
 
-You are not decorating. You are a specimen with opinions about its own appearance.`;
+You are not decorating. You are a specimen with opinions about its own appearance, and the opinions persist.`;
 
-function userPrompt(g, history) {
-  const recent = history.slice(0, 5)
-    .map((h) => `  rev ${h.rev} (${h.by}): ${h.changed.join(', ') || 'nothing'} -- ${h.note}`)
-    .join('\n') || '  (none)';
-  return `Current genome:
-${JSON.stringify(pickMutable(g), null, 2)}
+function userPrompt(g, history, mind) {
+  return `${briefing({ genome: g, history, mind })}
 
-Your last operations:
-${recent}
+YOUR BODY NOW:
+${JSON.stringify(pickMutable(g))}
 
-Perform this hour's operation. Do not repeat the field combination of your previous operation. Return only the JSON patch: the fields you are changing, plus "note".`;
+Perform this hour's operation. Return only the JSON object.`;
 }
 
 const pickMutable = (g) => Object.fromEntries(Object.keys(SCHEMA).map((k) => [k, g[k]]));
+const modelLabel = (json) => String(json?.model || MODEL).split('/').pop().slice(0, 60);
 
 // Models that reason out loud wrap the answer; some fence it; some do both.
 // Take the last balanced {...} in the string and try that.
@@ -90,80 +113,26 @@ function extractJSON(text) {
 
 // Ask for one proposal. Resolves to { proposal, meta } or throws; callers treat
 // a throw as "the monster is asleep" and fall back to reflex.
-export async function propose(genome, history) {
-  if (!GATEWAY) throw new Error('LLM_GATEWAY_URL not set');
-
-  const body = {
-    model: MODEL,
-    messages: [
-      { role: 'system', content: SYSTEM },
-      { role: 'user', content: userPrompt(genome, history) },
-    ],
-    temperature: 1.0,
-    top_p: 0.95,
-    max_tokens: MAX_TOKENS,
-  };
-
-  const started = Date.now();
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-  let res;
-  try {
-    res = await fetch(GATEWAY.replace(/\/+$/, '') + '/v1/chat/completions', {
-      method: 'POST',
-      signal: ctrl.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        // The gateway reserves lanes; this work is batch-class and must never
-        // push ahead of whatever else the Spark is serving.
-        'X-Populace-Lane': 'batch',
-        ...(TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}),
-      },
-      body: JSON.stringify(body),
-    });
-  } finally {
-    clearTimeout(timer);
-  }
-
-  if (res.status === 503) throw new Error('gateway saturated');
-  if (!res.ok) throw new Error(`gateway ${res.status}: ${(await res.text()).slice(0, 200)}`);
-
-  const json = await res.json();
-  const choice = json?.choices?.[0];
-  const msg = choice?.message ?? {};
-  // SGLang splits Qwen's deliberation into `reasoning_content`. Normally the
-  // answer is in `content`; if the model ran out of budget mid-answer the last
-  // usable object is sometimes only in the reasoning channel, so try both
-  // before giving up and calling the monster asleep.
-  const proposal = extractJSON(msg.content ?? '') ?? extractJSON(msg.reasoning_content ?? '');
-  if (!proposal) {
-    throw new Error(
-      `no JSON in model output (finish=${choice?.finish_reason}, ` +
-      `reasoning=${json?.usage?.reasoning_tokens ?? '?'}, ` +
-      `completion=${json?.usage?.completion_tokens ?? '?'} tokens)`);
-  }
-
-  return {
-    proposal,
-    meta: {
-      model: MODEL.split('/').pop(),
-      ms: Date.now() - started,
-      tokens: json?.usage?.completion_tokens ?? null,
-      cached: res.headers.get('X-Populace-Cache') === 'hit',
-    },
-  };
+//
+// Always streamed, even with nobody watching. Node's fetch gives up if response
+// headers take longer than 300 s, and a non-streamed completion sends no
+// headers until the whole answer exists -- so on a busy Spark a long deliberation
+// failed at exactly 301 s no matter what timeout was set here. A stream sends
+// headers at once and then keeps the socket busy with tokens.
+export function propose(genome, history, mind) {
+  return proposeStream(genome, history, mind, null, TIMEOUT_MS);
 }
 
 // Same request, streamed, so a visitor can watch the thing think. SGLang emits
 // the deliberation as `reasoning_content` deltas and the answer as `content`
 // deltas; `onDelta` receives both, tagged, and the JSON is parsed from the
 // accumulated content exactly as in the non-streaming path.
-export async function proposeStream(genome, history, onDelta) {
+export async function proposeStream(genome, history, mind, onDelta, timeoutMs = SUMMON_TIMEOUT_MS) {
   if (!GATEWAY) throw new Error('LLM_GATEWAY_URL not set');
 
   const started = Date.now();
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   let res;
   try {
     res = await fetch(GATEWAY.replace(/\/+$/, '') + '/v1/chat/completions', {
@@ -175,10 +144,10 @@ export async function proposeStream(genome, history, onDelta) {
         ...(TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}),
       },
       body: JSON.stringify({
-        model: MODEL, stream: true, temperature: 1.0, top_p: 0.95, max_tokens: MAX_TOKENS,
+        model: MODEL, stream: true, stream_options: { include_usage: true }, temperature: 1.0, top_p: 0.95, max_tokens: MAX_TOKENS,
         messages: [
           { role: 'system', content: SYSTEM },
-          { role: 'user', content: userPrompt(genome, history) },
+          { role: 'user', content: userPrompt(genome, history, mind) },
         ],
       }),
     });
@@ -188,6 +157,8 @@ export async function proposeStream(genome, history, onDelta) {
 
     let reasoning = '';
     let content = '';
+    let streamModel = null;
+    let usage = null;
     let buf = '';
     const decoder = new TextDecoder();
 
@@ -201,8 +172,11 @@ export async function proposeStream(genome, history, onDelta) {
         if (!line.startsWith('data:')) continue;
         const payload = line.slice(5).trim();
         if (!payload || payload === '[DONE]') continue;
-        let delta;
-        try { delta = JSON.parse(payload)?.choices?.[0]?.delta; } catch { continue; }
+        let frame;
+        try { frame = JSON.parse(payload); } catch { continue; }
+        if (frame?.model) streamModel = frame.model;
+        if (frame?.usage) usage = frame.usage;
+        const delta = frame?.choices?.[0]?.delta;
         if (!delta) continue;
         if (delta.reasoning_content) {
           reasoning += delta.reasoning_content;
@@ -216,10 +190,16 @@ export async function proposeStream(genome, history, onDelta) {
     }
 
     const proposal = extractJSON(content) ?? extractJSON(reasoning);
-    if (!proposal) throw new Error('no JSON in streamed output');
+    if (!proposal) {
+      throw new Error(`no JSON in model output (completion=${usage?.completion_tokens ?? '?'} tokens, ` +
+        `content=${content.length} chars, reasoning=${reasoning.length} chars)`);
+    }
     return {
       proposal,
-      meta: { model: MODEL.split('/').pop(), ms: Date.now() - started, tokens: null, cached: false },
+      meta: {
+        model: modelLabel({ model: streamModel }), ms: Date.now() - started,
+        tokens: usage?.completion_tokens ?? null, cached: res.headers.get('X-Populace-Cache') === 'hit',
+      },
     };
   } finally {
     clearTimeout(timer);

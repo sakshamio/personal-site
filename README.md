@@ -9,17 +9,34 @@ Live: **https://anotherdns.com**
 
 ## The monstrous part
 
-Once an hour the server sends its current *genome* to a Qwen3.8-27B running
+Once an hour the server sends its current *genome* to a Qwen4-35B-A3B running
 under SGLang on an NVIDIA DGX Spark, reached over a Cloudflare Tunnel at
-`gateway.anotherdns.com`. The model replies with a JSON patch and a note, in
-the first person, about what it just did to itself. Both appear on `/lab`.
+`gateway.anotherdns.com`. The model replies with a decision: what it sees in
+itself, a JSON patch, and a note, in the first person, about what it just did
+to itself. All of it appears on `/lab`.
+
+It also **remembers** ([`src/mind.js`](src/mind.js)). Between operations it
+keeps up to six *convictions* about its own appearance, which it adds to,
+revises and drops as the evidence turns. It pursues an *arc*: a project worth
+2–8 hours with concrete target values for a handful of genes ("stitch Caligula
+to Herodotos along a vertical seam, one ink both heads can share"). Each hour
+it reads a briefing with the arc's gene-by-gene progress, which genes it has
+neglected and which it has overworked, how its past arcs ended, and anything
+the guards clamped or refused last time. Arcs are measured against the real
+genome, not the model's account of it: an arc declared complete at under 60%
+of its targets is recorded as *declared*, not *completed*, and one left running
+three hours past its plan lapses on its own. When the Spark is down, reflexes
+keep moving toward the current arc.
 
 The model **cannot break the site**, by construction:
 
-1. **It never touches code, copy, layout or routing.** The entire mutable
+1. **It never touches code, copy or routing.** Structure moves only within
+   enumerated bounds: the order of the home page's three blocks, which work
+   leads, how an index is set. The entire mutable
    surface is `SCHEMA` in [`src/genome.js`](src/genome.js) — a fixed set of
    numbers, booleans, enums and two short strings. Anything else in the
-   response is discarded.
+   response is discarded. The mind's strings go through the same sanitiser,
+   and arc targets through the same validator, so memory does not widen it.
 2. **Everything is clamped.** Numbers are forced into ranges chosen so both
    ends look deliberate; enums must match a known value; strings are stripped
    of anything that could escape a `<pre>` or an attribute, then truncated.
@@ -36,7 +53,12 @@ The model **cannot break the site**, by construction:
 white, type garbage, enum escapes, XSS payloads, prototype pollution) at the
 validator, walks 4,000 consecutive mutations, and asserts the contrast floor
 and the schema hold at every step. It also enumerates every tag in the rendered
-body and fails if one appears that the templates do not emit.
+body and fails if one appears that the templates do not emit. It throws junk
+decisions at the mind (oversized arcs, non-gene targets, a seventh conviction)
+and checks arcs are judged against the body, checks that every chimera's glyphs
+and light map line up cell for cell, and fails if a module served to the
+browser touches Node's `process` (one unguarded `process.env` once silently
+killed the whole client).
 
 ## The living half
 
@@ -124,12 +146,23 @@ succeed above another, and in the band between them the ranked feed decides it.
 
 ## What an operation can change
 
-The mutable surface is **34 fields**, not just a palette. Beyond colour the model
-owns the *composition* (`railSide`, `heroArt`, `railWidth`, `density`,
-`measure`), the *voice* (`font`, `caseMode`, `displayLine`, `bodySize`,
-`tracking`), the *tempo* (`restlessness`, which sets every transition duration
-and the speed of the animated band), and the *ornament* (`ornament`, `ramp`,
-`ornamentDensity`, `ornamentSeed`, `fieldRows`, `fieldOn`).
+The mutable surface is **65 fields** in eight groups, not just a palette:
+
+- *colour*: hue, spread, palette mode (duotone / analogous / split), rail style
+  and gradient, and `circadian`, which turns the site dark at Los Angeles night
+  (or by day) without an operation
+- *type*: display and body faces, weight, italic, title scale, numerals,
+  justification, drop cap
+- *composition*: rail side, width and order, rules, kickers, footer
+- *structure*: `homeOrder` (any order of field / placard / collection),
+  `featured` (which work leads), `spotlight`, `indexStyle` (ledger / cards /
+  columns), `worksLayout`. All of it is CSS grid `order`, so document and tab
+  order never change
+- *carving*: the sitter, and optionally a donor (`bustB`) stitched on along a
+  vertical, horizontal or diagonal seam (`stitch`, `stitchAt`), plus tilt and
+  mirror. The browser relights a chimera as one surface
+- *ornament*, *motion* (entrance, hover, how far the field band follows the
+  pointer) and *words* (the note, and rarely the tagline)
 
 So an hour can move the rail to the other side of the page, put the carving on
 the left, drop out of all-caps, slow everything down and re-cut the frieze —
@@ -182,8 +215,10 @@ node test/fuzz.mjs        # the safety proof
 |---|---|
 | `LLM_GATEWAY_URL` | Gateway base URL. Unset ⇒ reflex mutations only. |
 | `LLM_TOKEN` | Bearer token for the gateway. |
-| `LLM_MODEL` | Defaults to `/models/Qwen3.8-27B-NVFP4`. |
-| `LLM_MAX_TOKENS` | Default 4000. Must cover *reasoning* + answer — at 900 the model spent its whole budget thinking and returned nothing. |
+| `LLM_MODEL` | Defaults to `/models/Qwen4-35B-A3B-NVFP4`. History labels come from the model the gateway reports. |
+| `LLM_MAX_TOKENS` | Default 9000. Must cover *reasoning* + the whole decision — at 900 the model spent its whole budget thinking and returned nothing. |
+| `LLM_TIMEOUT_MS` | Scheduled operations. Default 600 s; at 120 s a quarter of operations were cut off when the Spark was busy. |
+| `LLM_SUMMON_TIMEOUT_MS` | Summoned (streamed) operations. Default 300 s. |
 | `MUTATE_INTERVAL_MS` | Default 3600000. |
 | `OPERATE_SECRET` | Enables `GET /api/operate?key=…` to force an operation. |
 | `DATA_DIR` | Where the genome is persisted. Defaults to `/data` when writable. |
@@ -201,8 +236,8 @@ node test/fuzz.mjs        # the safety proof
 | `/works` | The four projects in full |
 | `/dossier` | Resume (`/resume` redirects here) |
 | `/works/<id>` | Interactive explainer for one project |
-| `/lab` | The operation: contrast audit, surgical record, live genome |
-| `/api/genome` | Current genome + history as JSON |
+| `/lab` | The operation: contrast audit, the mind (convictions, arc progress, past arcs), surgical record, live genome |
+| `/api/genome` | Current genome, history and mind as JSON |
 | `/api/stream` | SSE: genome changes, operation start, streamed model deltas |
 | `/api/summon` | POST — ask the Spark to operate now (rate limited) |
 | `/healthz` | Liveness, current revision, whether the Spark is reachable |
@@ -214,11 +249,13 @@ src/
   server.js    routing, the hourly loop, persistence
   genome.js    the mutable surface: schema, clamps, palette, contrast floor
   monster.js   the gateway client — the only thing that talks to the Spark
+  mind.js      convictions, arcs, journal; the briefing the model reads
   render.js    stylesheet + page shell, all of it driven by the genome
   pages.js     the four pages
   content.js   all copy and resume data (the mutator cannot reach this)
   client.js    the interactive layer; served to the browser as a module
   ascii.js     generated — do not edit by hand
+  carving.js   chimeras: stitches two busts (glyphs and lumens) along a seam
   lumens.js    generated — per-cell luminance for pointer relighting
   explainers.js  copy and control definitions for the project pages
   viz-common.js  scene harness: palette, canvas, loop, reduced motion

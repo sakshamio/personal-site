@@ -1,7 +1,8 @@
 import { esc, page, bustBlock, ago, fieldBand, friezeBar } from './render.js';
 import { MOTIFS } from './ascii.js';
 import { ME, INTRO, PROJECTS, RESUME } from './content.js';
-import { palette, SCHEMA } from './genome.js';
+import { palette, SCHEMA, effective } from './genome.js';
+import { arcProgress } from './mind.js';
 import { explainerFor } from './explainers.js';
 
 const n2 = (i) => String(i + 1).padStart(2, '0');
@@ -21,9 +22,11 @@ export function home(state) {
   </div>
 </section>
 
-${fieldBand(g)}
+<div class="flow">
+<div class="blk-field">${fieldBand(g)}</div>
 
-<section>
+<div class="blk-placard">
+<section class="placard">
   <span class="kicker">Placard</span>
   ${INTRO.map((t) => `<p class="lede">${esc(t)}</p>`).join('\n  ')}
   <p class="note" id="op-note">${esc(g.note)} <span class="pill${g.by === 'reflex' ? ' reflex' : ''}" id="op-by">${esc(g.by)}</span></p>
@@ -33,14 +36,14 @@ ${fieldBand(g)}
   </div>
   <div class="think" id="think" aria-live="polite"></div>
 </section>
-
 ${friezeBar(g)}
+</div>
 
-<section>
+<section class="blk-collection">
   <span class="kicker">The collection</span>
   <h2>Four things that run</h2>
   <div class="index">
-    ${PROJECTS.map((p, i) => `<a class="entry" href="/works/${esc(p.id)}">
+    ${PROJECTS.map((p, i) => `<a class="entry" data-id="${esc(p.id)}" href="/works/${esc(p.id)}">
       <span class="num">${n2(i)}</span>
       <div>
         <h3>${esc(p.name)}</h3>
@@ -49,7 +52,8 @@ ${friezeBar(g)}
     </a>`).join('\n    ')}
   </div>
   <a class="btn" href="/works" style="margin-top:34px">All four in full</a>
-</section>`;
+</section>
+</div>`;
   return page({ g, state, path: '/', title: `${ME.name} — ${ME.role}`, body });
 }
 
@@ -62,8 +66,8 @@ export function works(state) {
   <p class="lede" style="margin-top:22px">Four systems, all of which run rather than demo. Each is built to be measured: an oracle, a calibration set, or a number that would be embarrassing if it were wrong.</p>
 </section>
 
-<section style="margin-top:40px">
-  ${PROJECTS.map((p, i) => `<article class="spec">
+<section class="specs" style="margin-top:40px">
+  ${PROJECTS.map((p, i) => `<article class="spec" data-id="${esc(p.id)}">
     <pre class="motif" aria-hidden="true">${esc(MOTIFS[p.motif] || MOTIFS.column)}</pre>
     <div>
       <span class="num">${n2(i)}</span>
@@ -141,16 +145,52 @@ export function dossier(state) {
   return page({ g, state, path: '/dossier', title: `Resume — ${ME.name}`, body });
 }
 
+const fmt = (v) => (typeof v === 'number' ? (Number.isInteger(v) ? String(v) : v.toFixed(2)) : String(v));
+
+// What it believes, what it is in the middle of, and how its past projects
+// ended. All of it is written by the model and cleaned on the way in; it is
+// escaped again here because display is a separate trust boundary.
+function mindSection(state) {
+  const m = state.mind || { convictions: [], arc: null, chronicle: [], journal: [] };
+  const arc = m.arc;
+  const prog = arc ? arcProgress(state.genome, arc) : null;
+  const seen = m.journal?.find((j) => j.assess)?.assess;
+  return `<section id="mind">
+  <span class="kicker">Mind</span>
+  <h2>What it believes about itself</h2>
+  ${seen ? `<p class="lede" style="margin-top:18px">&ldquo;${esc(seen)}&rdquo;</p>` : ''}
+  <ol class="facts" style="margin-top:18px">
+    ${m.convictions.length
+      ? m.convictions.map((c) => `<li><span>${esc(c.text)}</span><b class="muted small">since rev ${c.since}</b></li>`).join('\n    ')
+      : '<li class="muted">No convictions yet.</li>'}
+  </ol>
+
+  <span class="kicker" style="margin-top:34px; display:block">Current arc</span>
+  ${arc ? `<h3>${esc(arc.title)} <span class="muted small">step ${arc.step} of ${arc.steps} &middot; ${prog.done}/${prog.total} genes reached</span></h3>
+  ${arc.target ? `<p class="muted" style="max-width:64ch">${esc(arc.target)}</p>` : ''}
+  <table class="log" style="margin-top:14px">
+    <thead><tr><th></th><th>Gene</th><th>Now</th><th>Aiming for</th></tr></thead>
+    <tbody>${prog.rows.map((r) => `<tr><td>${r.met ? '&#10003;' : '&middot;'}</td><td><span class="pill">${esc(r.key)}</span></td><td>${esc(fmt(r.now))}</td><td>${esc(fmt(r.want))}</td></tr>`).join('')}</tbody>
+  </table>` : '<p class="muted">Between projects.</p>'}
+
+  ${m.chronicle.length ? `<span class="kicker" style="margin-top:34px; display:block">How past arcs ended</span>
+  <table class="log" style="margin-top:14px">
+    <thead><tr><th>Arc</th><th>Outcome</th><th>Fidelity</th><th>Revs</th><th>Why</th></tr></thead>
+    <tbody>${m.chronicle.slice(0, 10).map((c) => `<tr><td>${esc(c.title)}</td><td><span class="pill${c.outcome === 'completed' ? '' : ' reflex'}">${esc(c.outcome)}</span></td><td>${Math.round(c.fidelity * 100)}%</td><td class="rev">${c.from}&ndash;${c.to}</td><td class="notecol">${esc(c.why)}</td></tr>`).join('')}</tbody>
+  </table>` : ''}
+</section>`;
+}
+
 export function lab(state) {
   const g = state.genome;
-  const p = palette(g);
+  const p = palette(effective(g));
   const mutable = Object.fromEntries(Object.keys(SCHEMA).map((k) => [k, g[k]]));
 
   const body = `
 <section>
   <span class="kicker">Theatre</span>
   <h1>The Operation</h1>
-  <p class="lede" style="margin-top:22px">Every hour this site asks a language model running on an NVIDIA DGX Spark in my flat what it should look like next. The model answers with a patch to the genome below. It never edits code, copy or layout &mdash; it proposes numbers and enums, which are clamped into ranges chosen so that both ends look deliberate.</p>
+  <p class="lede" style="margin-top:22px">Every hour this site asks a language model running on an NVIDIA DGX Spark in my flat what it should look like next. The model answers with a patch to the genome below. It never edits code or copy. It proposes numbers and enums &mdash; colour, type, which block comes first, which work leads &mdash; and they are clamped into ranges chosen so that both ends look deliberate. It also keeps a mind: convictions about its own appearance, and an arc it pursues over several hours.</p>
   <p class="lede">The last defence is contrast: text colours are pushed until they clear a WCAG ratio against whatever background they land on, so no generation can make this page unreadable. The measured ratios for the palette you are looking at right now are below.</p>
 </section>
 
@@ -160,10 +200,14 @@ export function lab(state) {
     <li><b>Body text</b><span>${p.ratios.ink}:1 &mdash; AAA needs 7:1</span></li>
     <li><b>Secondary</b><span>${p.ratios.muted}:1 &mdash; AA needs 4.5:1</span></li>
     <li><b>Links</b><span>${p.ratios.link}:1 &mdash; AA needs 4.5:1</span></li>
-    <li><b>Rail text</b><span>${p.ratios.onAccent}:1 &mdash; on the solid accent, needs 4.5:1</span></li>
+    <li><b>Rail text</b><span>${p.ratios.onRail ?? p.ratios.onAccent}:1 &mdash; on the rail, both ends of its shade, needs 4.5:1</span></li>
     <li><b>Weakest accent</b><span>${p.ratios.accentMin}:1 &mdash; display and non-text, needs 3:1</span></li>
   </ul>
 </section>
+
+<hr class="hr">
+
+${mindSection(state)}
 
 <hr class="hr">
 
