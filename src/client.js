@@ -514,7 +514,7 @@ function armPlayground() {
 
 // The rail prints [1] [2] [3] [4]; this makes them mean something.
 function armKeys() {
-  const links = [...document.querySelectorAll('.rail .nav a')].slice(0, 4);
+  const links = [...document.querySelectorAll('.rail .nav a')].slice(0, 5);
   addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const t = e.target;

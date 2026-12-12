@@ -9,6 +9,8 @@ import { DEFAULT_GENOME, applyProposal, reflexProposal } from './genome.js';
 import * as monster from './monster.js';
 import { home, works, dossier, lab, project, notFound } from './pages.js';
 import { PROJECTS } from './content.js';
+import { initBlog, blogIndex, blogPost, blogDemo, blogFeed, blogApi, countView, blogMarkdown, llmsTxt, sitemapXml, getIndexNowKey } from './blog.js';
+import { SITE_ORIGIN } from './render.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const PERIOD_MS = Number(process.env.MUTATE_INTERVAL_MS || 3_600_000); // one hour
@@ -235,6 +237,11 @@ const CLIENT_MODULES = new Set(['genome.js', 'ascii.js', 'content.js', 'render.j
   'lumens.js', 'client.js', 'ascii-gen.js', 'sim-hpc.js', 'viz-common.js', 'viz-hpc-sim.js', 'viz-immortal-daemon.js',
   'viz-modernbert.js', 'viz-populace.js']);
 
+// Self-hosted OFL fonts for the blog's letterpress setting (licences alongside).
+// Fixed, never taken from the Host header (it is reflected into CSP and cached responses).
+const FONTS = new Set(['ebg-roman.woff2', 'ebg-italic.woff2', 'fell-roman.woff2', 'fell-italic.woff2',
+  'fell-sc.woff2', 'OFL-EBGaramond.txt', 'OFL-IMFell.txt']);
+
 function serveModule(res, name) {
   if (!CLIENT_MODULES.has(name)) return send(res, 404, 'text/plain', 'not found');
   try {
@@ -250,6 +257,11 @@ function serveModule(res, name) {
 }
 
 const server = http.createServer(async (req, res) => {
+  // www.<site> -> <site>, same path. Target is built from SITE_ORIGIN, never from the request.
+  if (String(req.headers.host || '').toLowerCase().split(':')[0] === `www.${new URL(SITE_ORIGIN).hostname}`) {
+    res.writeHead(301, { Location: SITE_ORIGIN + (String(req.url || '/').startsWith('/') ? req.url : '/'), 'Cache-Control': 'public, max-age=86400' });
+    return res.end();
+  }
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const route = url.pathname.replace(/\/+$/, '') || '/';
 
@@ -260,6 +272,9 @@ const server = http.createServer(async (req, res) => {
       case '/dossier': return send(res, 200, 'text/html; charset=utf-8', dossier(state));
       case '/resume':  return send(res, 302, 'text/plain', '', { Location: '/dossier' });
       case '/lab':     return send(res, 200, 'text/html; charset=utf-8', lab(state));
+      case '/blog':    return send(res, 200, 'text/html; charset=utf-8', blogIndex(state));
+      case '/blog/feed.xml':
+        return send(res, 200, 'application/rss+xml; charset=utf-8', blogFeed(`https://${req.headers.host || 'anotherdns.com'}`));
 
       case '/healthz':
         return send(res, 200, 'application/json', JSON.stringify({
@@ -324,10 +339,51 @@ const server = http.createServer(async (req, res) => {
         return serveModule(res, 'client.js');
 
       case '/robots.txt':
-        return send(res, 200, 'text/plain', 'User-agent: *\nAllow: /\n');
+        return send(res, 200, 'text/plain; charset=utf-8', `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`,
+          { 'Cache-Control': 'public, max-age=3600' });
+
+      case '/sitemap.xml':
+        return send(res, 200, 'application/xml; charset=utf-8',
+          sitemapXml(SITE_ORIGIN, ['/', '/works', '/dossier', '/blog', ...PROJECTS.map((p) => `/works/${p.id}`)]), { 'Cache-Control': 'public, max-age=900' });
+
+      case '/llms.txt':
+        return send(res, 200, 'text/markdown; charset=utf-8', llmsTxt(SITE_ORIGIN), { 'Cache-Control': 'public, max-age=900' });
+
+      case '/llms-full.txt':
+        return send(res, 200, 'text/markdown; charset=utf-8', llmsTxt(SITE_ORIGIN, true), { 'Cache-Control': 'public, max-age=900' });
 
       default: {
         if (route.startsWith('/js/')) return serveModule(res, route.slice(4));
+        if (getIndexNowKey() && route === `/${getIndexNowKey()}.txt`) return send(res, 200, 'text/plain; charset=utf-8', getIndexNowKey());
+        if (route === '/og/blog.png') {
+          try { return send(res, 200, 'image/png', fs.readFileSync(path.join(SRC_DIR, '..', 'public', 'og', 'blog.png')), { 'Cache-Control': 'public, max-age=86400' }); } catch { /* not built */ }
+        }
+        if (route.startsWith('/fonts/')) {
+          const name = route.slice('/fonts/'.length);
+          if (FONTS.has(name)) {
+            return send(res, 200, name.endsWith('.txt') ? 'text/plain; charset=utf-8' : 'font/woff2',
+              fs.readFileSync(path.join(SRC_DIR, '..', 'public', 'fonts', name)),
+              // Demos run in an opaque (sandboxed) origin; fonts need CORS to load there.
+              { 'Cache-Control': 'public, max-age=31536000, immutable', 'Access-Control-Allow-Origin': '*' });
+          }
+        }
+        if (route.startsWith('/api/blog/')) {
+          const out = await blogApi(req, route);
+          if (out) return send(res, out[0], 'application/json', JSON.stringify(out[1]));
+        }
+        if (route.startsWith('/blog/')) {
+          const parts = route.slice('/blog/'.length).split('/');
+          if (parts.length === 1 && parts[0].endsWith('.md')) {
+            const md = blogMarkdown(parts[0].slice(0, -3), SITE_ORIGIN);
+            if (md) return send(res, 200, 'text/markdown; charset=utf-8', md, { 'Cache-Control': 'public, max-age=300', Link: `<${SITE_ORIGIN}/blog/${parts[0].slice(0, -3)}>; rel="canonical"` });
+          } else if (parts.length === 1) {
+            const html = blogPost(state, parts[0]);
+            if (html) { countView(parts[0], req); return send(res, 200, 'text/html; charset=utf-8', html); }
+          } else if (parts.length === 3 && parts[1] === 'demo') {
+            const d = blogDemo(parts[0], parts[2], SITE_ORIGIN);
+            if (d) return send(res, 200, 'text/html; charset=utf-8', d.body, d.headers);
+          }
+        }
         if (route.startsWith('/works/')) {
           const p = PROJECTS.find((q) => q.id === route.slice('/works/'.length));
           if (p) return send(res, 200, 'text/html; charset=utf-8', project(state, p));
@@ -342,6 +398,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 load();
+initBlog(DATA_DIR);
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[boot] listening on :${PORT}`);
   console.log(`[boot] gateway ${monster.configured() ? process.env.LLM_GATEWAY_URL : 'NOT configured — reflex only'}`);

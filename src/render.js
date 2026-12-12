@@ -430,6 +430,7 @@ const NAV = [
   ['/works', 'Works'],
   ['/dossier', 'Dossier'],
   ['/lab', 'The Operation'],
+  ['/blog', 'Blog'],
 ];
 
 export const ago = (iso) => {
@@ -502,17 +503,42 @@ export function fieldBand(g, cols = 200) {
 </div>`;
 }
 
-export function page({ g, state, path, title, body }) {
+// Canonical origin for absolute URLs (canonical, og:url, sitemap). Never taken from the Host header.
+export const SITE_ORIGIN = /^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(process.env.SITE_ORIGIN || '') ? process.env.SITE_ORIGIN : 'https://anotherdns.com';
+const VERIFY = [['google-site-verification', process.env.GOOGLE_SITE_VERIFICATION], ['msvalidate.01', process.env.BING_SITE_VERIFICATION]]
+  .filter(([, v]) => v && /^[A-Za-z0-9_-]{8,120}$/.test(v));
+// JSON for a <script type="application/ld+json"> block: no way to close the script element.
+export const ldJson = (o) => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`;
+
+// meta: { description, canonical, type, image, imageAlt, published, modified, head } -- head is trusted,
+// server-built HTML (feed links, JSON-LD); everything else is escaped here.
+export function page({ g, state, path, title, body, meta = {} }) {
+  const url = SITE_ORIGIN + (meta.canonical || path);
+  const desc = meta.description || `${ME.name} — ${ME.role}. Simulation, reinforcement learning and agentic systems. This site mutates itself every hour.`;
+  const img = meta.image ? SITE_ORIGIN + meta.image : '';
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
-<meta name="description" content="${esc(ME.name)} — ${esc(ME.role)}. Simulation, reinforcement learning and agentic systems. This site mutates itself every hour.">
-<meta property="og:title" content="${esc(title)}">
-<meta property="og:description" content="${esc(g.tagline)}">
-<meta property="og:type" content="website">
+<meta name="description" content="${esc(desc)}">
+<link rel="canonical" href="${esc(url)}">
+<meta property="og:title" content="${esc(meta.ogTitle || title)}">
+<meta property="og:description" content="${esc(meta.description || g.tagline)}">
+<meta property="og:type" content="${meta.type === 'article' ? 'article' : 'website'}">
+<meta property="og:url" content="${esc(url)}">
+<meta property="og:site_name" content="${esc(ME.name)}">
+${img ? `<meta property="og:image" content="${esc(img)}">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="${esc(meta.imageAlt || title)}">
+<meta name="twitter:card" content="summary_large_image">` : '<meta name="twitter:card" content="summary">'}
+<meta name="twitter:title" content="${esc(meta.ogTitle || title)}">
+<meta name="twitter:description" content="${esc(meta.description || g.tagline)}">
+${meta.published ? `<meta property="article:published_time" content="${esc(meta.published)}">` : ''}
+${meta.modified ? `<meta property="article:modified_time" content="${esc(meta.modified)}">` : ''}
+${VERIFY.map(([n, v]) => `<meta name="${n}" content="${esc(v)}">`).join('\n')}
+${meta.head || ''}
 <meta name="theme-color" content="${palette(g).accent}">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#129513;</text></svg>">
 <style id="genome-css">${stylesheet(g)}</style>
