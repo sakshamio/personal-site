@@ -91,6 +91,48 @@ export const PROJECTS = [
       ['Live', 'populace-production.up.railway.app'],
     ],
   },
+  {
+    id: 'ai-labyrinth',
+    name: 'AI Labyrinth',
+    motif: 'maze',
+    tag: 'defensive security · synthetic data · evaluation',
+    url: 'https://github.com/sakshamio/ai-labyrinth',
+    blurb: 'Can an AI agent tell when it has wandered into a decoy? I built two versions of the same application to find out.',
+    detail: 'Both environments run locally with synthetic records. A gateway directs traffic between them, and the evaluation compares what an agent reports with where each record originated. I track ordinary visitors separately because diverting a legitimate user is its own failure.',
+    facts: [
+      ['Environment', 'Local application and decoy twin'],
+      ['Evidence', 'Synthetic records with known origins'],
+      ['Evaluation', 'False diversions, exposure and agent reports'],
+    ],
+  },
+  {
+    id: 'app-factory',
+    name: 'App Factory',
+    motif: 'press',
+    tag: 'generative software · simulation · browser tools',
+    url: '/apps', action: 'Open App Factory',
+    blurb: 'A dispatch about inference speed became a simulator for scheduling jobs. App Factory looks for a new experiment in the blog each day.',
+    detail: 'The Spark shortlists articles using recent coverage and aggregate reader interest. A local model proposes a queue simulation or a weighted decision tool. The publisher checks the data and runs the same logic as the browser before linking an accepted tool back to its source article.',
+    facts: [
+      ['Cadence', 'One daily publication slot, Pacific time'],
+      ['Workspaces', 'Queue simulations and decision matrices'],
+      ['Data', 'Editable scenarios, local saves and JSON export'],
+    ],
+  },
+  {
+    id: 'slack-hermes',
+    name: 'Slack × Hermes',
+    motif: 'thread',
+    tag: 'agent orchestration · Slack · local inference',
+    url: '/spark', action: 'Inside the Spark',
+    blurb: 'I can ask for an app in Slack, close my laptop and follow the build in one thread while Hermes works on the Spark.',
+    detail: 'Hermes handles conversation and routes longer requests to persistent task boards. A factory worker can build a standalone app, while a research worker gathers evidence. A separate reporter reads task progress and updates the Slack thread with milestones, questions and the final outcome.',
+    facts: [
+      ['Interface', 'Private Slack messages and threaded replies'],
+      ['Coordination', 'Persistent Kanban cards and background workers'],
+      ['Updates', 'Milestones, periodic check-ins and completion reports'],
+    ],
+  },
 ];
 
 export const RESUME = {

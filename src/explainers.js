@@ -1,4 +1,4 @@
-// Copy and control definitions for the four project explainers.
+// Copy and control definitions for the project explainers.
 //
 // An important line runs through all of this. Every *figure* quoted here comes
 // from the project it describes; every *simulation* on the page is a live
@@ -8,6 +8,24 @@
 // would be a lie about what was measured.
 
 export const EXPLAINERS = {
+  'ai-labyrinth': {
+    kicker: 'Explainer 05 · AI Labyrinth',
+    title: 'Which world did the agent see?',
+    lede: 'An agent can describe every record it found correctly and still draw the wrong conclusion. To evaluate a run, I compare the report with the origin of each record.',
+    study: 'origins',
+  },
+  'app-factory': {
+    kicker: 'Explainer 06 · App Factory',
+    title: 'From dispatch to working tool',
+    lede: 'A headline gives you one number. A useful tool lets you change the assumptions behind it. Here is how the Spark turns a published story into something a reader can test.',
+    study: 'publication',
+  },
+  'slack-hermes': {
+    kicker: 'Explainer 07 · Slack × Hermes',
+    title: 'What happens after I hit send?',
+    lede: 'Some messages need a quick answer. Others start an investigation or a build that may take hours. Hermes keeps the conversation in Slack while the work continues on my DGX Spark.',
+    study: 'messages',
+  },
   'hpc-sim': {
     kicker: 'Explainer 01',
     title: 'Seven engines, pulling on each other',

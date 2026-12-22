@@ -28,6 +28,8 @@ function paint(g) {
   shown = g;
   if (styleEl) styleEl.textContent = stylesheet(g);
   paintBust(g);
+  const tagline = $('#gallery-tagline');
+  if (tagline) tagline.textContent = g.tagline;
   paintContrast(g);
   const json = $('#genome-json');
   if (json) {
@@ -313,7 +315,7 @@ let serverState = null;
 function paintVitals() {
   if (!serverState) return;
   const { genome: g, alive, nextAt } = serverState;
-  const set = (k, v) => { const el = document.querySelector(`[data-vital="${k}"]`); if (el) el.textContent = v; };
+  const set = (k, v) => { document.querySelectorAll(`[data-vital="${k}"]`).forEach(el => { if (el.textContent !== String(v)) el.textContent = v; }); };
   set('rev', g.rev);
   set('spark', alive ? 'Reachable' : 'Down');
   set('last', ago(g.at));
@@ -346,6 +348,36 @@ const escape_ = (s) => String(s)
 
 // ---------------------------------------------------------------- stream ---
 
+// The URL selects a local type study. All other genes follow the live stream.
+function paintEdition() {
+  const picker = $('.edition-picker');
+  if (!picker) return paint(live);
+  const param = new URL(location.href).searchParams.get('edition');
+  const choice = SCHEMA.edition.of.includes(param) ? param : '';
+  picker.dataset.edition = choice;
+  for (const link of picker.querySelectorAll('a')) {
+    const key = new URL(link.href).searchParams.get('edition') || '';
+    if (choice === key) link.setAttribute('aria-current', 'true');
+    else link.removeAttribute('aria-current');
+  }
+  paint(choice ? applyProposal(live, { edition: choice }).genome : live);
+  $('#study-status').textContent = (choice ? 'Preview' : 'Live') + ' · ' + shown.edition;
+}
+
+function armEditions() {
+  const picker = $('.edition-picker');
+  if (!picker) return;
+  picker.addEventListener('click', e => {
+    const link = e.target.closest('a');
+    if (!live || !link || e.button || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    e.preventDefault();
+    if (link.href !== location.href) history.pushState(null, '', link.href);
+    paintEdition();
+    if (innerWidth <= 700) $('.hero').scrollIntoView({ behavior: reduced ? 'instant' : 'smooth' });
+  });
+  addEventListener('popstate', () => { if (live) paintEdition(); });
+}
+
 function connect() {
   const es = new EventSource('/api/stream');
 
@@ -353,7 +385,10 @@ function connect() {
     const s = JSON.parse(e.data);
     serverState = s;
     live = s.genome;
-    if (!previewing) paint(live);
+    if (!previewing) {
+      syncControls?.();
+      paintEdition();
+    }
     paintVitals();
     paintLog(s.history);
     if (s.genome.note) {
@@ -442,6 +477,7 @@ function armSummon() {
 // ------------------------------------------------------------ playground ---
 
 let previewing = false;
+let syncControls;
 
 function armPlayground() {
   const mount = $('#knobs');
@@ -497,35 +533,43 @@ function armPlayground() {
       $('#preview-flag').hidden = false;
       paint(draft);
     };
+    input.id = 'gene-' + key;
+    label.htmlFor = input.id;
     input.addEventListener('input', sync);
     value.textContent = spec.kind === 'num' ? Number(draft[key]).toFixed(2) : String(draft[key]);
 
     wrap.append(label, input);
-    mount.append(wrap);
-    controls.push({ key, spec, input });
+    const primary = ['edition', 'engraving', 'impressions', 'hueA', 'bust'].includes(key);
+    (primary ? $('#press-tools') : mount).append(wrap);
+    controls.push({ key, spec, input, value });
   }
 
-  $('#restore')?.addEventListener('click', (e) => {
+  $('#show-knobs').addEventListener('click', e => {
+    mount.hidden = !mount.hidden;
+    e.currentTarget.setAttribute('aria-expanded', String(!mount.hidden));
+  });
+  syncControls = () => {
+    Object.assign(draft, live);
+    for (const { key, spec, input, value } of controls) {
+      if (spec.kind === 'bool') input.checked = Boolean(live[key]);
+      else input.value = String(live[key]);
+      value.textContent = spec.kind === 'num' ? Number(live[key]).toFixed(2) : String(live[key]);
+    }
+  };
+  $('#restore')?.addEventListener('click', e => {
     e.preventDefault();
     previewing = false;
     $('#preview-flag').hidden = true;
-    Object.assign(draft, live);
-    for (const { key, spec, input } of controls) {
-      if (spec.kind === 'bool') input.checked = Boolean(live[key]);
-      else input.value = String(live[key]);
-      input.dispatchEvent(new Event('input'));
-    }
-    previewing = false;
-    $('#preview-flag').hidden = true;
+    syncControls();
     paint(live);
   });
 }
 
 // -------------------------------------------------------------- keyboard ---
 
-// The rail prints [1] [2] [3] [4]; this makes them mean something.
+// Number keys follow the masthead navigation order.
 function armKeys() {
-  const links = [...document.querySelectorAll('.rail .nav a')].slice(0, 5);
+  const links = [...document.querySelectorAll('.mast .nav a')];
   addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const t = e.target;
@@ -547,6 +591,7 @@ try {
   armField();
   armSummon();
   armKeys();
+  armEditions();
   armScenes();
   connect();
   // A circadian body changes at dusk and dawn in Los Angeles without an

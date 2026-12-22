@@ -130,15 +130,68 @@ function entrances(g) {
 ${stagger}}`;
 }
 
-// Width of the name's longest word in em, measured in Chromium per face, case
-// and weight (italic does not change it; heading tracking does not reach the
-// h1). The title is capped so that word fits its column.
-const TITLE_EM = {
-  grotesk: { upper: { light: 4.86, regular: 4.86, bold: 5.53 }, title: { light: 4.50, regular: 4.50, bold: 5.01 } },
-  serif: { upper: { light: 4.82, regular: 4.82, bold: 4.99 }, title: { light: 3.54, regular: 3.54, bold: 3.82 } },
-  mono: { upper: { light: 4.14, regular: 4.14, bold: 4.14 }, title: { light: 4.14, regular: 4.14, bold: 4.14 } },
-};
-const heroFit = (g) => `${(100 / ((TITLE_EM[g.font]?.[g.caseMode]?.[g.displayWeight] ?? 5.6) + 0.1)).toFixed(2)}cqi`;
+// Only bounded numbers enter the engraving. A mask lets it inherit the live ink.
+function engraving(g) {
+  if (g.engraving === 'plain') return 'none';
+  const count = Math.max(6, Math.min(42, Math.round(g.impressions || 28)));
+  const curves = Array.from({length:count}, (_, i) => {
+    const t = i / count;
+    const ellipse = (x, rx, ry, angle) =>
+      `<ellipse cx="${x}" cy="0" rx="${rx}" ry="${ry}" transform="rotate(${angle})"/>`;
+    if (g.engraving === 'eclipse') return ellipse(34*t, 98-34*t, 98-34*t, -32);
+    if (g.engraving === 'meridian') return ellipse(0, 98, 98*(1-t), i%2 ? 72 : -18);
+    return ellipse(0, 98, 68, t*180);
+  });
+  const art = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-100 -100 200 200" fill="none" stroke="black" stroke-width=".24">${curves.join('')}</svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(art)}")`;
+}
+
+function editionRules(g) {
+  return `
+@font-face{font-family:Press;src:url(/fonts/fell-roman.woff2) format("woff2");font-display:swap}
+.hero .heroart:before{border:0;background:var(--etch);opacity:.48;mask:${engraving(g)} center/contain no-repeat;display:${g.engraving === 'plain'?'none':'block'}}
+.hero .seam{display:none}
+.hero .herotext{min-width:0}
+#playground .preview{color:var(--etch)}
+#playground .knob{min-width:0}
+#playground .knob label{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;letter-spacing:.08em}
+#playground .knob b{overflow-wrap:anywhere}
+#playground select{max-width:100%}
+.edition-picker{display:flex;align-items:center;flex-wrap:wrap;gap:0 22px;border-top:1px solid var(--rule-ink);padding:10px 0}
+.edition-picker span{font:11px/1.5 ${MONO};letter-spacing:.1em;text-transform:uppercase;color:var(--etch)}
+.edition-picker a{padding:8px 0;font:20px/1.2 var(--book);color:var(--ink);text-decoration:none;text-transform:capitalize}
+.edition-picker a:hover,.edition-picker a[aria-current]{text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:1px}
+#study-status{margin-left:auto}
+#playground{margin:54px 0;scroll-margin:22px}
+#playground h2:not(.nameplate){font:400 clamp(38px,5vw,68px)/1.1 var(--book);text-transform:none;letter-spacing:-.04em;color:var(--etch);margin-bottom:14px}
+.proof-tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:18px}
+.proof-tools select,.knob input{max-width:100%;min-width:0}
+.proof-tools .knob label{color:var(--etch)}
+#playground .hero{border-block:1px solid var(--rule-ink);margin-top:22px}
+@media(max-width:700px){.edition-picker{gap:0 16px}.edition-picker span:first-child{display:none}.edition-picker a{font-size:18px}#study-status{font-size:9px;flex-basis:100%;margin:2px 0 4px}}
+${g.edition === 'atlas' ? `
+.hero .herotext .nameplate{font-size:18.6cqw;line-height:1;letter-spacing:-.025em;text-transform:uppercase;margin:.28em 0 .36em -.035em}
+.hero .nameplate em{font-style:normal;padding-left:.02em;letter-spacing:.15em;font-size:1.04em}
+.hero .heroart:after{content:"";position:absolute;inset:0 0 36px;pointer-events:none;
+ background:linear-gradient(var(--rule-ink),var(--rule-ink)) center/1px 100% no-repeat,
+ linear-gradient(var(--rule-ink),var(--rule-ink)) center/100% 1px no-repeat;
+ border:1px solid var(--rule-ink);opacity:.68}
+.hero .heroart:before{width:81%;top:2%}
+.hero .bustbox{font-size:calc(1.85cqw * clamp(.98,${g.bustScale},1.02))}
+.hero .bustcap{letter-spacing:.09em;margin-top:24px}
+.hero .herotext p{font-style:italic;font-size:clamp(24px,2.45vw,42px)}
+` : g.edition === 'broadside' ? `
+.hero .herotext .nameplate{font:400 23cqw/.94 Press,var(--book);letter-spacing:-.035em;margin:.3em 0 .35em}
+.hero .nameplate em{font-style:normal;padding:0;letter-spacing:-.03em}
+.hero .heroart{background:var(--etch);color:var(--folio);padding:5% 0 4%}
+.hero .heroart:before{background:var(--folio);top:5%}
+.hero pre.bust,.hero .bustcap{color:var(--folio)}
+.hero .bustcap{max-width:92%}
+.hero .folio-label{font-weight:600}
+@media(min-width:701px){.hero .herotext{width:94%;justify-self:center}}
+` : ''}
+`;
+}
 
 export function stylesheet(genome) {
   const g = effective(genome);
@@ -182,20 +235,6 @@ body{margin:0; background:var(--accent); color:var(--ink);
 .fieldcap,.summonmsg,.control,.knob label,table.log th,.preview,.stat span,.jobhead .org,.jobhead .when{font-family:${MONO}}
 
 /* ------------------------------------------------------------- shell ----- */
-/* The rail can sit on either side. Ordering the grid children rather than
-   reordering the markup keeps the document order (and therefore the tab order)
-   the same however the page is composed. */
-.shell{display:grid; min-height:100vh; padding:14px; gap:0; position:relative;
-  grid-template-columns:${g.railSide === 'right'
-    ? `minmax(0,1fr) ${Math.round(g.railWidth)}px`
-    : `${Math.round(g.railWidth)}px minmax(0,1fr)`}}
-${g.railSide === 'right' ? '.rail{order:2}\n.stage{order:1}' : ''}
-/* Crop marks, the way a printed plate is trimmed. */
-.shell::before,.shell::after{content:""; position:fixed; width:16px; height:16px;
-  border:1px solid var(--on-accent); opacity:.55; pointer-events:none; z-index:9}
-.shell::before{top:7px; left:7px; border-right:0; border-bottom:0}
-.shell::after{bottom:7px; right:7px; border-left:0; border-top:0}
-
 /* -------------------------------------------------------------- rail ----- */
 .rail{position:sticky; top:14px; align-self:start; height:calc(100vh - 28px);
   display:flex; flex-direction:column; gap:calc(26px * var(--d));
@@ -287,37 +326,9 @@ ${g.dropCap ? `.placard .lede:first-of-type::first-letter{float:left; font-famil
   margin:52px 0 42px; font-size:13px; font-family:${MONO}}
 
 /* -------------------------------------------------------------- hero ----- */
-/* Cinematic rather than columnar: the carving is set large, bled off the right
-   edge of the stage, and the title is allowed to cross it. Nothing is boxed --
-   the artwork is masked into the paper instead of framed on it. */
-/* Both children occupy the SAME grid cell, so they overlap without either one
-   leaving the flow. Absolute positioning did this badly: the artwork stopped
-   contributing height, the section collapsed to its min-height and the carving
-   escaped out of the top of the stage. */
-.hero{display:grid; grid-template-columns:minmax(0,1fr); align-items:center;
-  padding:calc(26px * var(--d)) 0 calc(52px * var(--d))}
-.hero > *{grid-area:1 / 1}
-/* Capped, because the caption is the widest child and would otherwise set the
-   plate's width and shove the whole carving off the frame. */
-.heroart{align-self:center; z-index:0; max-width:min(470px,42vw);
-  pointer-events:none; user-select:none;
-  ${g.heroArt === 'left' ? 'justify-self:start; margin-left:-4%;'
-    : g.heroArt === 'behind' ? 'justify-self:center; opacity:.30;'
-    : 'justify-self:end; margin-right:-4%;'}}
-.herotext{z-index:1; align-self:center; container-type:inline-size;
-  ${g.heroArt === 'left' ? 'justify-self:end; text-align:right; width:min(680px,60%);'
-    : g.heroArt === 'behind' ? 'justify-self:center; text-align:center; width:min(760px,86%);'
-    : 'width:min(680px,60%);'}}
-/* The name is one unbreakable word per line, so it must fit its column rather
-   than the viewport: at large heroScale it used to run off the frame. */
-.herotext h1{font-size:min(clamp(calc(52px * var(--hs)),calc(10.5vw * var(--hs)),calc(148px * var(--hs))), ${heroFit(g)})}
-${g.heroArt === 'left' ? '.herotext .kicker{padding-left:0; padding-right:34px}\n.herotext .kicker::before{left:auto; right:0}' : ''}
-${g.heroArt === 'behind'
-  ? `/* Behind the title the carving is a ground, not an exhibit: its caption
-       would land on top of the buttons, so it is suppressed. */
-     .heroart .bustcap{display:none}`
-  : ''}
-
+.hero{display:grid;align-items:center}
+.herotext{container-type:inline-size}
+.heroart{pointer-events:none;user-select:none}
 /* ------------------------------------------------------------ ornament ---- */
 /* Generated, never drawn. See ascii-gen.js. */
 .frieze{color:var(--accent); opacity:.55; overflow:hidden; white-space:pre;
@@ -334,7 +345,7 @@ ${g.friezeOn === false ? '.frieze{display:none}' : ''}
   /* The caption sits on top of the pattern, so it needs its own ground or it
      is unreadable against a dense ramp. */
   background:var(--paper); padding:4px 8px 3px 10px}
-.herotext h1{mix-blend-mode:${g.invert ? 'screen' : 'multiply'}}
+.herotext .nameplate{mix-blend-mode:${g.invert ? 'screen' : 'multiply'}}
 .plate{position:relative}
 /* The seam: a stitched line the model rotates, kept behind the content.
    An absolutely positioned box would otherwise paint over its static siblings
@@ -440,20 +451,13 @@ footer{margin-top:56px; padding-top:20px; border-top:var(--rule);
   display:flex; flex-wrap:wrap; gap:8px 22px;
   ${g.footerStyle === 'stacked' ? 'flex-direction:column;'
     : g.footerStyle === 'colophon' ? 'flex-direction:column; align-items:center; text-align:center; border-top:0; padding-top:34px;' : ''}}
-footer a{color:var(--accent)}
+footer a{color:var(--link)}
 
 @media (max-width:900px){
   .shell{grid-template-columns:minmax(0,1fr); padding:10px}
   .rail{position:static; height:auto; padding:16px}
   .railfoot{margin-top:14px}
   .stage{padding:34px 22px 48px}
-  /* The bleed only works when there is somewhere to bleed to. On a phone the
-     carving drops behind the text as a faint ground instead of beside it. */
-  .hero{min-height:auto; padding:20px 0 34px}
-  .heroart{margin-right:-18%; opacity:.20}
-  .herotext{max-width:100%; width:100%}
-  .bustbox{font-size:calc(8px * ${g.bustScale})}
-  .bustcap{display:none}
   .entry{grid-template-columns:minmax(0,1fr); gap:6px}
   .spec{grid-template-columns:minmax(0,1fr); gap:18px}
   .spec pre.motif{display:none}
@@ -539,15 +543,136 @@ ${structure(g)}
 ${kickers(g)}
 ${hovers(g)}
 ${entrances(g)}
+/* A stable editorial layer around the changing carving and gallery. */
+@font-face{font-family:Archive;src:url(/fonts/ebg-roman.woff2) format("woff2");font-weight:400 800;font-display:swap}
+@font-face{font-family:Archive;src:url(/fonts/ebg-italic.woff2) format("woff2");font-style:italic;font-weight:400 800;font-display:swap}
+:root{--book:Archive,Georgia,serif;--folio:color-mix(in srgb,var(--paper) 28%,${g.invert?'#151614':'#f8f5ec'});
+ --etch:color-mix(in srgb,var(--ink) 67%,var(--accent));--rule-ink:color-mix(in srgb,var(--ink) 24%,transparent)}
+body{background:var(--folio)}
+.shell{display:block;max-width:1510px;margin:auto;padding:0 clamp(22px,6vw,104px)}
+.shell:before,.shell:after{display:none}
+.shell .stage{background-color:transparent;padding:clamp(38px,5vw,80px) 0;overflow:clip}
+.shell .stage.home{padding-top:0}
+.mast{display:flex;align-items:center;justify-content:space-between;gap:20px;border-bottom:1px solid var(--ink);padding:25px 0}
+.mast a,.folio-link,.edition a{color:var(--ink);text-decoration:none}
+.signature{display:flex;gap:13px;align-items:center;font:500 25px/1 var(--book);letter-spacing:-.04em}
+.signature svg{width:30px;height:34px;color:var(--etch)}
+.mast .nav{flex-direction:row;gap:clamp(14px,2.2vw,40px)}
+.mast .nav a,.mast .contact{display:block;padding:8px 0;opacity:1;letter-spacing:0;font:500 19px/1.2 var(--book);text-transform:none;color:var(--ink)}
+.mast a:hover,.mast .nav .on,.folio-link:hover,.edition a:hover{text-decoration:underline;text-underline-offset:6px;text-decoration-thickness:1px}
+.mast .contact{font-style:italic}
+.stage .hero{grid-template-columns:53% 47%;padding:clamp(36px,4vw,72px) 0;align-items:center}
+.hero .herotext{grid-area:1/1;width:100%;text-align:left;justify-self:start}
+.hero .heroart{grid-area:1/2;justify-self:center;max-width:none;width:100%;margin:0;opacity:1;container-type:inline-size;display:grid;justify-items:center}
+.hero .heroart:before{content:"";position:absolute;top:2%;width:84%;aspect-ratio:1;border-radius:50%;border:1px solid var(--rule-ink);
+ background:radial-gradient(circle, color-mix(in srgb,var(--accent) 13%,transparent),transparent 71%)}
+.hero .seam{inset:0 0 8%}
+.hero .bustbox{font-size:calc(1.95cqw * clamp(.88,${g.bustScale},1.08));width:max-content;max-width:100%}
+.hero pre.bust{color:var(--etch)}
+.hero .bustcap{display:block;color:var(--etch);font-size:10px;letter-spacing:.12em;text-align:center;margin:14px 0 0;text-wrap:balance}
+.folio-label,.edition,.folio-link{font:500 11px/1.6 ${MONO};text-transform:uppercase;letter-spacing:.13em}
+.folio-label{display:flex;align-items:center;gap:14px;color:var(--etch)}
+.folio-label:before{content:"";height:1px;width:42px;background:currentColor}
+.hero .herotext .nameplate{font:400 26cqw/.81 var(--book);color:var(--ink);letter-spacing:-.065em;text-transform:none;mix-blend-mode:normal;text-shadow:none;margin: .21em 0 .34em -.035em}
+.herotext .nameplate em{display:block;font-weight:400;letter-spacing:-.065em;color:var(--etch);padding-left:.47em}
+.hero .herotext p{font:400 clamp(21px,2vw,32px)/1.23 var(--book);letter-spacing:-.015em;max-width:30ch;text-align:left;text-wrap:balance;margin:0 0 30px}
+.folio-actions{display:flex;align-items:center;flex-wrap:wrap;gap:26px}
+.folio-link{padding:13px 0;letter-spacing:.08em}
+.folio-link:first-child{background:var(--ink);color:var(--folio);padding:14px 20px}
+.folio-link:first-child:hover{background:var(--etch);text-decoration:none}
+.edition{display:flex;align-items:center;justify-content:space-between;gap:16px;border-block:1px solid var(--rule-ink);padding:18px 0;letter-spacing:.08em;flex-wrap:wrap}
+.edition a{font:italic 21px/1.3 var(--book);letter-spacing:0;text-transform:none}
+.edition .pulse{background:var(--etch);margin-right:9px}
+.flow{padding-top:42px}
+.stage :is(.placard,.entry,.spec,.scene) p.lede,.stage .entry p{font:400 clamp(19px,1.55vw,24px)/1.45 var(--book);text-align:left}
+.stage>section:not(.hero) h1,.flow h2,.stage .entry h3,.stage .spec h2{font-family:var(--book);color:var(--etch);font-weight:400;text-shadow:none;text-transform:none;letter-spacing:-.04em;line-height:1;text-wrap:balance;overflow-wrap:anywhere}
+.stage>section:not(.hero) h1{font-size:clamp(48px,7vw,112px)}
+.stage .entry h3,.stage .spec h3{font:400 clamp(32px,3.4vw,54px)/1.05 var(--book);color:var(--etch);text-transform:none;letter-spacing:-.035em}
+.stage .spec .tag,.stage .facts b,footer a{color:var(--etch)}
+.stage .spec .tag{letter-spacing:.14em;font-size:11px}
+.stage .spec p,.stage .lede,.stage .facts li{font:400 20px/1.45 var(--book);text-align:left}
+.stage .facts li{font-size:18px}
+.stage .note{font-size:16px}
+.stage .spec .num{color:var(--etch);opacity:.75}
+.stage .btn{color:var(--etch);border-color:var(--etch)}
+.stage .btn:hover{background:var(--etch);color:var(--folio)}
+.stage .entry:hover{background:var(--wash)}
+.lab-intro{display:grid;gap:4vw;grid-template-columns:minmax(0,1fr) ${g.railWidth}px}
+.lab-intro .rail{height:auto;position:static;order:${g.railSide==='right'?1:-1}}
+.lab-intro .rail a{color:inherit}
+.lab-intro .railfoot{letter-spacing:.05em}
+@media(min-width:901px){
+ ${g.railSide==='left' ? `.lab-intro{grid-template-columns:${g.railWidth}px minmax(0,1fr)}` : ''}
+ ${g.heroArt==='left' ? '.stage .hero{grid-template-columns:47% 53%}.hero .heroart{grid-column:1}.hero .herotext{grid-column:2}' : ''}
+ ${g.heroArt==='behind' ? '.hero .heroart:before{background-color:color-mix(in srgb,var(--accent) 4%,transparent)}' : ''}
+ .spec>div{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);column-gap:5vw;align-content:start}
+ .spec>div>*{grid-column:1}
+ .spec>div>.facts{grid-area:2/2/7/3;align-content:start;gap:16px}
+ .spec .facts li{grid-template-columns:minmax(90px,32%) 1fr;overflow-wrap:anywhere}
+}
+@media(max-width:900px){.lab-intro{display:block}.lab-intro .rail{margin-top:22px}}
+@media(max-width:700px){.flow .index{grid-template-columns:minmax(0,1fr)}}
+.stage .kicker{font-size:11px;letter-spacing:.15em;color:var(--etch)}
+.stage .btn{font-size:11px;letter-spacing:.08em;white-space:normal}
+.stage .entry:hover h3,.stage .entry:hover p{opacity:1}
+:focus-visible{outline:2px solid currentColor;outline-offset:4px}
+@media(max-width:900px){
+ .mast{flex-wrap:wrap;gap:10px;padding:18px 0 8px}
+ .mast nav{order:3;width:100%}
+ .mast .nav{justify-content:space-between;gap:5px;flex-wrap:wrap}
+ .mast .nav a{font-size:clamp(14px,4.1vw,17px)}
+ .signature{font-size:22px}.signature svg{width:24px}
+ .edition{font-size:10px}
+}
+@media(max-width:700px){
+ .stage .hero{grid-template-columns:100%;gap:20px;padding:32px 0}
+ .hero .heroart{grid-area:2/1;width:min(82%,340px)}
+ .hero .herotext .nameplate{font-size:min(25cqw,112px);margin:.26em 0 .32em}
+ .hero .herotext p{margin-bottom:20px}
+ .folio-label,.folio-link{font-size:10px;letter-spacing:.075em}
+ .folio-actions{gap:18px}.folio-link:first-child{padding:13px}
+ .edition{gap:10px}.edition a{width:100%;font-size:19px}
+ .hero .bustcap{font-size:9px}
+ .stage .entry{gap:12px}
+}
+
+.project-jumps{display:flex;flex-wrap:wrap;gap:8px 28px;margin:32px 0 0}
+.project-jumps a{font:20px/1.4 var(--book);text-decoration:none;color:var(--ink);padding:5px 0}
+.project-jumps a:hover{text-decoration:underline;text-underline-offset:4px}
+.project-jumps span{font:12px monospace;color:var(--etch);margin-right:4px}
+.spec{scroll-margin-top:18px}
+.study{margin:32px 0;padding:clamp(16px,4vw,56px);background:var(--folio);border:1px solid var(--rule-ink);color:var(--ink);font:clamp(19px,1.6vw,24px)/1.42 var(--book)}
+.study h2{font:400 clamp(34px,4vw,62px)/1 var(--book);text-transform:none;letter-spacing:-.035em;margin:20px 0;color:var(--etch)}
+.stage .study p{text-align:left;margin:18px 0}
+.study-controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:28px 0}
+.study-controls button{font:14px/1.4 monospace;padding:10px 15px;cursor:pointer;color:var(--ink);border:1px solid var(--rule-ink);background:transparent}
+.study-controls button[aria-pressed=true],.record-grid .original{background:var(--etch);color:var(--folio)}
+.study-controls input{accent-color:var(--etch);width:17px;height:17px}
+.study-controls label{display:flex;align-items:center;gap:7px;cursor:pointer}
+.study-output{border-top:1px solid var(--rule-ink);padding-top:24px}
+.record-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.record-tile{padding:14px;text-align:center;border:1px solid var(--rule-ink);font-size:22px}
+.record-tile span,.thread-study span{display:block;font:12px/1.5 monospace;letter-spacing:.09em;text-transform:uppercase}
+.thread-study{list-style:none;padding:0;margin:0}
+.thread-study li{position:relative;padding:0 0 24px 30px;border-left:1px solid var(--rule-ink)}
+.thread-study li:last-child{border:0;padding-bottom:0}
+.thread-study li:before{content:'';position:absolute;top:3px;left:-6px;background:var(--etch);width:11px;height:11px;border-radius:50%}
+.thread-study span{color:var(--etch);margin-bottom:5px}
+.proof-chart strong{float:right;font-variant-numeric:tabular-nums}
+.proof-track{height:14px;background:var(--rule-ink);margin:5px 0 20px}
+.proof-track div{height:100%;background:var(--etch)}
+@media(max-width:800px){.record-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.record-tile{padding:10px 0;font-size:17px}.study-controls button{font-size:12px;padding:9px}.study .folio-label{font-size:10px}}
+${editionRules(g)}
 `.trim();
 }
 
 const NAV = [
   ['/', 'Gallery'],
-  ['/works', 'Works'],
-  ['/dossier', 'Dossier'],
-  ['/lab', 'The Operation'],
+  ['/works', 'Projects'],
+  ['/dossier', 'Résumé'],
+  ['/lab', 'Lab'],
   ['/blog', 'Blog'],
+  ['/spark', 'Spark'],
 ];
 
 export const ago = (iso) => {
@@ -559,39 +684,16 @@ export const ago = (iso) => {
   return h < 48 ? `${h}h ago` : `${Math.floor(h / 24)}d ago`;
 };
 
-function rail(state, path) {
-  const { genome: g, alive, nextAt } = state;
-  const mins = nextAt ? Math.max(0, Math.round((nextAt - Date.now()) / 60000)) : null;
-  return `<aside class="rail">
-  <div class="brand">
-    <span class="mark">${esc(ME.name)}</span>
-    <span class="sub">${esc(ME.role)}</span>
-  </div>
-
-  <div class="railgroup">
-    <span class="chip">Explore</span>
-    <ul class="nav">
-      ${NAV.map(([href, label], i) => `<li><a href="${href}"${path === href ? ' class="on"' : ''}><span>${esc(label)}</span><span class="lead"></span><span class="num">[ ${i + 1} ]</span></a></li>`).join('\n      ')}
-    </ul>
-  </div>
-
-  <div class="railgroup">
-    <span class="chip">Resources</span>
-    <ul class="nav">
-      <li><a href="${esc(ME.github)}" rel="noopener"><span>GitHub</span><span class="lead"></span><span class="num">[ &#8599; ]</span></a></li>
-      <li><a href="mailto:${esc(ME.email)}"><span>Email</span><span class="lead"></span><span class="num">[ &#8599; ]</span></a></li>
-      <li><a href="/api/genome"><span>Genome JSON</span><span class="lead"></span><span class="num">[ &#8599; ]</span></a></li>
-    </ul>
-  </div>
-
-  <div class="railfoot">
-    <div class="row"><span><span class="pulse${alive ? '' : ' off'}" data-vital="pulse"></span>Spark</span><b data-vital="spark">${alive ? 'Reachable' : 'Down'}</b></div>
-    <div class="row"><span>Revision</span><b data-vital="rev">${g.rev}</b></div>
-    <div class="row"><span>Last op</span><b data-vital="last">${esc(ago(g.at))}</b></div>
-    <div class="row"><span>Next in</span><b data-vital="next">${mins === null ? '&#8212;' : `${mins}m`}</b></div>
-    <div class="row"><span>Surgeon</span><b data-vital="surgeon">${esc(g.by)}</b></div>
-  </div>
-</aside>`;
+function masthead(path) {
+  return `<header class="mast">
+  <a class="signature" href="/"><svg viewBox="0 0 32 36" fill="currentColor" aria-hidden="true">
+    <path d="M1 8 16 0l15 8H1Zm1 2h28v2H2zm2 4h4v16H4zm10 0h4v16h-4zm10 0h4v16h-4zM1 32h30v3H1z"/>
+  </svg>${esc(ME.name)}</a>
+  <nav aria-label="Main"><ul class="nav">
+    ${NAV.map(([href,label]) => `<li><a href="${href}"${path === href || path.startsWith(href + '/') ? ' class="on" aria-current="page"' : ''}>${esc(label)}</a></li>`).join('')}
+  </ul></nav>
+  <a class="contact" href="mailto:${esc(ME.email)}">Contact ↗</a>
+</header>`;
 }
 
 // A generated band. Rendered server-side so a page without JavaScript still
@@ -665,12 +767,13 @@ ${meta.head || ''}
 </head>
 <body>
 <div class="shell">
-${rail(state, path)}
-<main class="stage">
+${masthead(path)}
+<main class="stage${path === '/' ? ' home' : ''}">
 ${body}
 ${friezeBar(g)}
 <footer>
-  <span>Rev ${g.rev} &middot; ${esc(g.by)}</span>
+  <a href="/api/genome">Genome JSON</a>
+  <span>Rev <span data-vital="rev">${g.rev}</span> &middot; <span data-vital="surgeon">${esc(g.by)}</span> &middot; updated <span data-vital="last">${esc(ago(g.at))}</span></span>
   <a href="mailto:${esc(ME.email)}">${esc(ME.email)}</a>
   <a href="${esc(ME.github)}">github.com/sakshamio</a>
   ${ME.showPhone ? `<span>${esc(ME.phone)}</span>` : ''}

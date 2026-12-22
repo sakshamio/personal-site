@@ -80,8 +80,41 @@ try {
   check(page.includes('&lt;script&gt;alert(1)&lt;/script&gt;'), 'code block escaped');
   check(page.includes('sandbox="allow-scripts"') && !page.includes('allow-same-origin'), 'iframe sandboxed');
   check(page.includes('by an AI agent'), 'AI disclosure shown');
+  const app = {slug:'load-time',source:'test-post',title:'Load time', summary:'Estimate load time', assumptions:'Constant speed',
+    inputs:[{label:'Size',min:0,max:100,value:30},{label:'Speed',min:1,max:10,value:5}],
+    outputs:[{label:'Time',unit:'seconds',formula:['a','b','/'],expected:6}]};
+  const publishTool = (tool,token=TOKEN)=>fetch(base+'/api/blog/apps',{method:'POST',headers:{Authorization:'Bearer '+token},body:JSON.stringify(tool)});
+  check((await publishTool(app,'wrong')).status===403, 'factory authorization');
+  check((await publishTool({...app,title:'<script>'})).status===422,'no app markup');
+  check((await publishTool({...app,outputs:[{...app.outputs[0],expected:22}]})).status===422,'bad example rejected');
+  check((await publishTool({...app,outputs:[{...app.outputs[0],formula:['a','b','eval']}]})).status===422,'operation allowlist');
+  check((await publishTool(app)).status===201,'factory publication');
+  check((await publishTool(app)).status===409,'daily duplicate');
+  check((await (await fetch(base+'/apps/load-time')).text()).includes('data-tool='),'tool page');
+  check((await (await fetch(base+'/blog/test-post',{headers:{'User-Agent':'testbot'}})).text()).includes('/apps/load-time'),'source article link');
   const idx = await (await fetch(`${base}/blog`)).text();
   check(idx.includes('/blog/test-post'), 'index lists post');
+  const search = async q => (await fetch(base + '/blog?q=' + encodeURIComponent(q))).text();
+  check((await search('GPU perfectly')).includes('/blog/test-post'), 'multi-term title and tag search');
+  const empty = await search('"><img src=x>');
+  check(empty.includes('No matches') && !empty.includes('<img src=x>'), 'safe empty search');
+  for (const edition of ['atlas','folio','broadside']) {
+    const proof = await (await fetch(base + '/?edition=' + edition)).text();
+    check(proof.includes('Preview · ' + edition), 'server-rendered edition ' + edition);
+  }
+  const invalid = await (await fetch(base + '/?edition=unknown')).text();
+  check(invalid.includes('id="study-status" aria-live="polite">Live ·'), 'invalid edition stays live');
+  const projects = await (await fetch(base+'/works')).text();
+  const map = await (await fetch(base+'/sitemap.xml')).text();
+  for (const slug of ['ai-labyrinth','app-factory','slack-hermes']) {
+    const path = '/works/'+slug;
+    const html = await (await fetch(base+path)).text();
+    check(projects.includes('href="'+path+'"') && projects.includes('id="'+slug+'"'), 'project index '+slug);
+    check(html.includes('data-study=') && html.includes('rel="canonical" href="'+base+path+'"'), 'project study '+slug);
+    check(map.includes(base+path), 'sitemap includes '+slug);
+  }
+  const hpc = await (await fetch(base + '/works/hpc-sim')).text();
+  check(hpc.includes('id="scenarios"') && !hpc.includes('github.com/sakshamio/hpc-sim'), 'public HPC journey');
   const demo = await fetch(`${base}/blog/test-post/demo/viz`);
   const csp = demo.headers.get('content-security-policy') || '';
   check(demo.status === 200 && csp.startsWith('sandbox allow-scripts') && !csp.includes('allow-same-origin'), `demo CSP sandbox (${csp})`);

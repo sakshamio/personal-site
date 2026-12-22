@@ -70,6 +70,8 @@ for (const [i, h] of HOSTILE.entries()) {
     check(scripts.length === 1, `#${i} ${name}: expected exactly 1 script, found ${scripts.length}`);
     check(bodyHtml.includes(SCRIPT), `#${i} ${name}: the script tag is not the expected loader`);
     bodyHtml = bodyHtml.replace(SCRIPT, '');
+    // Only the static colonnade may use SVG. No arbitrary attributes or elements.
+    bodyHtml = bodyHtml.replace(/<svg viewBox="0 0 32 36" fill="currentColor" aria-hidden="true">\s*<path d="[MmlHvVhzZ0-9 .-]+"\/>\s*<\/svg>/, '');
     // The strong assertion: enumerate every tag the rendered body contains and
     // require it to be one the templates themselves emit. Model-authored text
     // cannot introduce a tag at all -- not <script>, not <img onerror>, not a
@@ -79,7 +81,7 @@ for (const [i, h] of HOSTILE.entries()) {
     const TAGS = new Set(['html', 'head', 'meta', 'title', 'link', 'style', 'body', 'div',
       'nav', 'span', 'a', 'section', 'h1', 'h2', 'h3', 'p', 'ul', 'li', 'pre', 'article',
       'footer', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'b', 'aside', 'main', 'hr',
-      'button', 'ol']);
+      'button', 'ol', 'header', 'em']);
     for (const m of bodyHtml.matchAll(/<\/?([a-zA-Z][a-zA-Z0-9]*)/g)) {
       check(TAGS.has(m[1].toLowerCase()), `#${i} ${name}: unexpected tag <${m[1]}> in body`);
     }

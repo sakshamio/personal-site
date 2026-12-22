@@ -1,4 +1,5 @@
 import { esc, page, bustBlock, ago, fieldBand, friezeBar } from './render.js';
+import { studyMarkup } from './studies.js';
 import { MOTIFS } from './ascii.js';
 import { ME, INTRO, PROJECTS, RESUME } from './content.js';
 import { palette, SCHEMA, effective } from './genome.js';
@@ -7,20 +8,40 @@ import { explainerFor } from './explainers.js';
 
 const n2 = (i) => String(i + 1).padStart(2, '0');
 
-export function home(state) {
-  const g = state.genome;
-  const body = `
+function frontispiece(g, lab = false) {
+  const heading = lab ? 'h2' : 'h1';
+  return `
 <section class="hero">
   ${bustBlock(g)}
   <div class="herotext">
-    <span class="kicker">Specimen 01 &middot; living exhibit</span>
-    <h1>${esc(ME.name)}</h1>
-    <p class="lede" style="margin-top:30px">${esc(g.tagline)}</p>
-    <p class="small muted">${esc(ME.role)} &middot; ${esc(ME.where)}</p>
-    <a class="btn" href="/works">View the collection</a>
-    <a class="btn" href="/dossier" style="margin-left:10px">Read the dossier</a>
+    <div class="folio-label">${esc(ME.role)} · Los Angeles</div>
+    <${heading} class="nameplate">Saksham <em>Gupta</em></${heading}>
+    <p id="gallery-tagline">${esc(g.tagline)}</p>
+    <div class="folio-actions">
+      <a class="folio-link" href="/works">Explore projects &nbsp;↗</a>
+      <a class="folio-link" href="/dossier">Résumé ↗</a>
+    </div>
   </div>
 </section>
+`;
+}
+
+export function home(state, choice) {
+  const preview = SCHEMA.edition.of.includes(choice);
+  const g = preview ? { ...state.genome, edition: choice } : state.genome;
+  const body = `
+${frontispiece(g)}
+<div class="edition-picker" data-edition="${preview ? choice : ''}" aria-label="Gallery editions" role="group">
+  <span>Type studies</span>
+  <a href="/" ${preview ? '' : 'aria-current="true"'}>Live</a>
+  ${SCHEMA.edition.of.map(key => `<a href="/?edition=${key}" ${choice === key ? 'aria-current="true"' : ''}>${key}</a>`).join('')}
+  <span id="study-status" aria-live="polite">${preview ? 'Preview' : 'Live'} · ${esc(g.edition)}</span>
+</div>
+<div class="edition">
+  <span><a href="/spark"><span class="pulse${state.alive ? '' : ' off'}" data-vital="pulse"></span>DGX Spark · <span data-vital="spark">${state.alive ? 'Reachable' : 'Down'}</span> ↗</a></span>
+  <a href="/lab">How this gallery redesigns itself every hour ↗</a>
+  <span>Revision <span data-vital="rev">${g.rev}</span></span>
+</div>
 
 <div class="flow">
 <div class="blk-field">${fieldBand(g)}</div>
@@ -41,7 +62,7 @@ ${friezeBar(g)}
 
 <section class="blk-collection">
   <span class="kicker">The collection</span>
-  <h2>Four things that run</h2>
+  <h2>Selected projects</h2>
   <div class="index">
     ${PROJECTS.map((p, i) => `<a class="entry" data-id="${esc(p.id)}" href="/works/${esc(p.id)}">
       <span class="num">${n2(i)}</span>
@@ -51,7 +72,7 @@ ${friezeBar(g)}
       </div>
     </a>`).join('\n    ')}
   </div>
-  <a class="btn" href="/works" style="margin-top:34px">All four in full</a>
+  <a class="btn" href="/works" style="margin-top:34px">Explore all ${PROJECTS.length} projects</a>
 </section>
 </div>`;
   return page({ g, state, path: '/', title: `${ME.name} — ${ME.role}`, body });
@@ -62,12 +83,15 @@ export function works(state) {
   const body = `
 <section>
   <span class="kicker">The collection</span>
-  <h1>Works</h1>
-  <p class="lede" style="margin-top:22px">Four systems, all of which run rather than demo. Each is built to be measured: an oracle, a calibration set, or a number that would be embarrassing if it were wrong.</p>
+  <h1>Projects</h1>
+  <p class="lede" style="margin-top:22px">Explore ${PROJECTS.length} projects in simulation, machine learning and agent systems. Open an explainer to try an experiment in your browser.</p>
+  <nav class="project-jumps" aria-label="Jump to a project">
+    ${PROJECTS.map((p,i)=>`<a href="#${esc(p.id)}"><span>${n2(i)}</span> ${esc(p.name)}</a>`).join('')}
+  </nav>
 </section>
 
 <section class="specs" style="margin-top:40px">
-  ${PROJECTS.map((p, i) => `<article class="spec" data-id="${esc(p.id)}">
+  ${PROJECTS.map((p, i) => `<article class="spec" id="${esc(p.id)}" data-id="${esc(p.id)}">
     <pre class="motif" aria-hidden="true">${esc(MOTIFS[p.motif] || MOTIFS.column)}</pre>
     <div>
       <span class="num">${n2(i)}</span>
@@ -79,8 +103,8 @@ export function works(state) {
         ${p.facts.map(([k, v]) => `<li><b>${esc(k)}</b><span>${esc(v)}</span></li>`).join('\n        ')}
       </ul>
       ${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
-      <a class="btn" href="/works/${esc(p.id)}">Interactive explainer</a>
-      <a class="btn" href="${esc(p.url)}" rel="noopener" style="margin-left:10px">View source</a>
+      <div><a class="btn" href="/works/${esc(p.id)}">Interactive explainer</a>
+      <a class="btn" href="${esc(explainerFor(p.id)?.live?.url || p.url)}" rel="noopener" style="margin-left:10px">${esc(p.action || (explainerFor(p.id)?.live ? 'Launch simulator' : 'View source'))}</a></div>
     </div>
   </article>`).join('\n  ')}
 </section>`;
@@ -182,16 +206,29 @@ function mindSection(state) {
 }
 
 export function lab(state) {
-  const g = state.genome;
+  const { genome: g, alive, nextAt } = state;
+  const mins = nextAt ? Math.max(0, Math.round((nextAt - Date.now()) / 60000)) : null;
   const p = palette(effective(g));
   const mutable = Object.fromEntries(Object.keys(SCHEMA).map((k) => [k, g[k]]));
 
   const body = `
-<section>
-  <span class="kicker">Theatre</span>
-  <h1>The Operation</h1>
-  <p class="lede" style="margin-top:22px">Every hour this site asks a language model running on an NVIDIA DGX Spark in my flat what it should look like next. The model answers with a patch to the genome below. It never edits code or copy. It proposes numbers and enums &mdash; colour, type, which block comes first, which work leads &mdash; and they are clamped into ranges chosen so that both ends look deliberate. It also keeps a mind: convictions about its own appearance, and an arc it pursues over several hours.</p>
-  <p class="lede">The last defence is contrast: text colours are pushed until they clear a WCAG ratio against whatever background they land on, so no generation can make this page unreadable. The measured ratios for the palette you are looking at right now are below.</p>
+<section class="lab-intro">
+  <div>
+    <span class="kicker">Design lab</span>
+    <h1>The Operation</h1>
+    <p class="lede" style="margin-top:22px">Every hour a language model on my DGX Spark in Los Angeles proposes a new edition of this gallery. It can splice two sculptures together, shift the palette or bring a different project to the front.</p>
+    <p class="lede">The model keeps a journal and works toward a design goal over several hours. The masthead stays fixed. The lettering, composition and engraved curves around the sculpture can change together. <a href="#playground">Try the printing press ↓</a></p>
+  </div>
+  <aside class="rail">
+    <div class="railgroup"><span class="chip">Machine</span><a href="/api/genome">View design data ↗</a></div>
+  <div class="railfoot">
+    <div class="row"><span><span class="pulse${alive ? '' : ' off'}" data-vital="pulse"></span>Spark</span><b data-vital="spark">${alive ? 'Reachable' : 'Down'}</b></div>
+    <div class="row"><span>Revision</span><b data-vital="rev">${g.rev}</b></div>
+    <div class="row"><span>Last op</span><b data-vital="last">${esc(ago(g.at))}</b></div>
+    <div class="row"><span>Next in</span><b data-vital="next">${mins === null ? '&#8212;' : `${mins}m`}</b></div>
+    <div class="row"><span>Surgeon</span><b data-vital="surgeon">${esc(g.by)}</b></div>
+  </div>
+  </aside>
 </section>
 
 <section style="margin-top:36px">
@@ -206,6 +243,17 @@ export function lab(state) {
 </section>
 
 <hr class="hr">
+
+<section id="playground" hidden>
+  <span class="kicker">Printing press</span>
+  <h2>Set your own edition<span class="preview" id="preview-flag" hidden>local preview</span></h2>
+  <p class="lede">Choose a type treatment, then change the curves behind the portrait. Your proof stays in this tab.</p>
+  <div class="proof-tools" id="press-tools"></div>
+  <a class="btn" id="restore" href="#playground">Restore live edition</a>
+  ${frontispiece(g, true)}
+  <button class="btn" id="show-knobs" aria-expanded="false" aria-controls="knobs">More genome controls</button>
+  <div class="knobs" id="knobs" hidden></div>
+</section>
 
 ${mindSection(state)}
 
@@ -228,14 +276,6 @@ ${mindSection(state)}
       </tr>`).join('\n      ')}
     </tbody>
   </table>
-</section>
-
-<section style="margin-top:44px" id="playground" hidden>
-  <span class="kicker">Playground</span>
-  <h2>Drive it yourself<span class="preview" id="preview-flag" hidden>preview &middot; not saved</span></h2>
-  <p class="muted small" style="margin-top:12px; max-width:64ch">These are the same controls the model gets, running the same validator in your browser. Push the colours together and watch the contrast readout above refuse to go below its floor &mdash; that is the guarantee, not a promise about it.</p>
-  <div class="knobs" id="knobs"></div>
-  <a class="btn" id="restore" href="#" style="margin-top:26px">Restore the model&#39;s revision</a>
 </section>
 
 <section style="margin-top:44px">
@@ -305,8 +345,8 @@ export function project(state, p) {
   <h1>${esc(x?.title || p.name)}</h1>
   <p class="lede" style="margin-top:24px">${esc(x?.lede || p.blurb)}</p>
   <p class="small muted" style="margin-top:18px">${esc(p.name)} &middot; ${esc(p.tag)}</p>
-  <a class="btn" href="${esc(p.url)}" rel="noopener">View source</a>
-  <a class="btn" href="/works" style="margin-left:10px">All works</a>
+  ${x?.live ? '<a class="btn" href="#scenarios">Try the experiments</a>' : `<a class="btn" href="${esc(p.url)}" rel="noopener">${esc(p.action || 'View source')}</a>` }
+  <a class="btn" href="/works" style="margin-left:10px">All projects</a>
 </section>
 
 ${x?.live ? `<section class="livecta">
@@ -319,7 +359,7 @@ ${x?.live ? `<section class="livecta">
 </section>` : ''}
 
 ${x?.live ? '' : '<hr class="hr">'}
-${scenes}
+<div id="scenarios">${x?.study ? studyMarkup(x.study) : scenes}</div>
 
 <hr class="hr">
 
@@ -343,5 +383,5 @@ ${scenes}
   </div>
 </section>`;
 
-  return page({ g, state, path: '/works', title: `${x?.title || p.name} — ${ME.name}`, body });
+  return page({ g, state, path: '/works', title: `${p.name} — ${ME.name}`, body, meta: {canonical: '/works/'+p.id, description: p.blurb} });
 }

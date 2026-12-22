@@ -1,3 +1,6 @@
+import {sparkPage,sparkPanel} from './spark.js';
+import {catalog} from './factory.js';
+import {appsPage} from './blog.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -271,7 +274,7 @@ const send = (res, code, type, body, extra = {}) => {
 // uses, so the clamps and the contrast floor have exactly one implementation.
 // Only these files are reachable -- it is an allowlist, not a directory server.
 const CLIENT_MODULES = new Set(['genome.js', 'ascii.js', 'carving.js', 'content.js', 'render.js',
-  'lumens.js', 'client.js', 'ascii-gen.js', 'sim-hpc.js', 'viz-common.js', 'viz-hpc-sim.js', 'viz-immortal-daemon.js',
+  'studies.js', 'studio.js', 'studio-ui.js', 'tool-engine.js', 'lumens.js', 'client.js', 'ascii-gen.js', 'sim-hpc.js', 'viz-common.js', 'viz-hpc-sim.js', 'viz-immortal-daemon.js',
   'viz-modernbert.js', 'viz-populace.js']);
 
 // Self-hosted OFL fonts for the blog's letterpress setting (licences alongside).
@@ -304,12 +307,14 @@ const server = http.createServer(async (req, res) => {
 
   try {
     switch (route) {
-      case '/':        return send(res, 200, 'text/html; charset=utf-8', home(state));
+      case '/':        return send(res, 200, 'text/html; charset=utf-8', home(state, url.searchParams.get('edition')));
+      case '/spark': return send(res,200,'text/html; charset=utf-8',sparkPage(state));
+      case '/api/spark': return send(res,200,'application/json',JSON.stringify({html:sparkPanel()}),{'Cache-Control':'no-store'});
       case '/works':   return send(res, 200, 'text/html; charset=utf-8', works(state));
       case '/dossier': return send(res, 200, 'text/html; charset=utf-8', dossier(state));
       case '/resume':  return send(res, 302, 'text/plain', '', { Location: '/dossier' });
       case '/lab':     return send(res, 200, 'text/html; charset=utf-8', lab(state));
-      case '/blog':    return send(res, 200, 'text/html; charset=utf-8', blogIndex(state));
+      case '/blog':    return send(res, 200, 'text/html; charset=utf-8', blogIndex(state, url.searchParams.get('q')));
       case '/blog/feed.xml':
         return send(res, 200, 'application/rss+xml; charset=utf-8', blogFeed(`https://${req.headers.host || 'anotherdns.com'}`));
 
@@ -381,7 +386,7 @@ const server = http.createServer(async (req, res) => {
 
       case '/sitemap.xml':
         return send(res, 200, 'application/xml; charset=utf-8',
-          sitemapXml(SITE_ORIGIN, ['/', '/works', '/dossier', '/blog', ...PROJECTS.map((p) => `/works/${p.id}`)]), { 'Cache-Control': 'public, max-age=900' });
+          sitemapXml(SITE_ORIGIN, ['/', '/works', '/dossier', '/blog', '/spark', '/apps', ...catalog().map(t=>'/apps/'+t.slug), ...PROJECTS.map((p) => `/works/${p.id}`)]), { 'Cache-Control': 'public, max-age=900' });
 
       case '/llms.txt':
         return send(res, 200, 'text/markdown; charset=utf-8', llmsTxt(SITE_ORIGIN), { 'Cache-Control': 'public, max-age=900' });
@@ -403,6 +408,10 @@ const server = http.createServer(async (req, res) => {
               // Demos run in an opaque (sandboxed) origin; fonts need CORS to load there.
               { 'Cache-Control': 'public, max-age=31536000, immutable', 'Access-Control-Allow-Origin': '*' });
           }
+        }
+        if (route === '/apps' || route.startsWith('/apps/')) {
+          const html=appsPage(state,route.slice(6));
+          if (html) return send(res,200,'text/html; charset=utf-8',html);
         }
         if (route.startsWith('/api/blog/')) {
           const out = await blogApi(req, route);

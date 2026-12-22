@@ -94,6 +94,9 @@ const HOME_ORDERS = ['field-placard-collection', 'placard-field-collection', 'co
   'placard-collection-field', 'field-collection-placard', 'collection-placard-field'];
 
 export const SCHEMA = {
+  edition: { kind: 'pick', of: ['atlas', 'folio', 'broadside'], group: 'composition', hint: 'atlas pairs measured drawings with Roman capitals, folio uses a flowing italic signature, broadside pairs old printing type with a solid ink plate' },
+  engraving: { kind: 'pick', of: ['rosette', 'meridian', 'eclipse', 'plain'], group: 'ornament', hint: 'linework behind the bust: woven ellipses, a globe, offset circles or bare paper' },
+  impressions: { kind: 'num', min: 6, max: 42, group: 'ornament', hint: 'number of engraved curves, from a sparse diagram to dense guilloche' },
   // Colour. A duotone by default: one saturated ink and one paper.
   hueA:        { kind: 'num', min: 0, max: 360, wrap: true, group: 'colour', hint: 'the one ink, as a hue angle' },
   hueSpread:   { kind: 'num', min: 18, max: 140, group: 'colour', hint: 'how far the second tone and a split rail sit from the ink' },
@@ -179,7 +182,7 @@ export const SCHEMA = {
 export const GROUPS = ['colour', 'type', 'composition', 'structure', 'carving', 'ornament', 'motion', 'words'];
 
 export const DEFAULT_GENOME = {
-  rev: 0,
+  rev: 0, edition: 'atlas', engraving: 'rosette', impressions: 28,
   hueA: 244, hueSpread: 76, sat: 97, accentLight: 47, paper: 96, invert: false,
   paletteMode: 'duotone', railStyle: 'solid', gradient: 0, circadian: 'off',
   grain: 0.06, glow: 10, scanlines: false, motif: 'grid',

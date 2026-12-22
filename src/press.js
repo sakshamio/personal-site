@@ -83,6 +83,10 @@ export function validatePress(raw) {
   const log = (Array.isArray(raw.log) ? raw.log : []).slice(0, 14)
     .filter((e) => e && typeof e === 'object' && typeof e.text === 'string')
     .map((e) => ({ at: time(e.at), text: str(e.text, 200, 'text'), stage: STAGE_IDS.includes(e.stage) ? e.stage : '' }));
+  if (gpu) {
+    gpu.util = Number.isFinite(raw.gpu.util) ? int(raw.gpu.util,100) : null;
+    gpu.temp = Number.isFinite(raw.gpu.temp) ? int(raw.gpu.temp,150) : null;
+  }
   return { gpu, idle: str(raw.idle, 200, 'idle'), lines, log };
 }
 
@@ -249,3 +253,8 @@ export const PRESS_CSS = `<style>
 @media (max-width:560px){.pp-name{display:none}.pp-now .pp-name{display:block}.pp-step{padding:6px 1px}.pp-log li{grid-template-columns:4.8em 1fr; gap:8px}}
 @media (prefers-reduced-motion:reduce){.pp-pip,.pp-now::after,.pp-ellip::after{animation:none}}
 </style>`;
+
+
+export function sparkStats() {
+  return press && Date.now()-press.receivedAt <= STALE_MS ? press.gpu : null;
+}

@@ -8,6 +8,7 @@
 // opaque origin: no cookies, no same-origin reads of this site, no network
 // except the pinned CDNs. A post can be wrong; it cannot take the site with it.
 
+import {initFactory,factoryPage,factoryNote,factoryApi} from './factory.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -36,6 +37,7 @@ const BOT_UA = /bot|crawl|spider|slurp|preview|fetch|curl|wget|python|headless|m
 export function initBlog(dataDir) {
   if (!dataDir) return console.log('[blog] no data dir; blog is read-only and empty');
   dir = path.join(dataDir, 'blog');
+  initFactory(dir);
   fs.mkdirSync(path.join(dir, 'posts'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'trash'), { recursive: true });
   for (const f of fs.readdirSync(path.join(dir, 'posts'))) {
@@ -359,6 +361,10 @@ const BLOG_CSS = `<style>
 .pr-folio{display:flex; justify-content:space-between; gap:1em; border-top:3px double var(--ink); border-bottom:1px solid var(--ink); padding:.35em .2em; margin:18px 0 8px;
   font-family:"IM Fell SC",serif; letter-spacing:.12em; font-size:.8em}
 .pr-blurb{text-align:center; font-style:italic; max-width:31em; margin:18px auto 6px; color:#3a3127}
+.pr-search{display:flex;flex-wrap:wrap;align-items:center;gap:.6em;margin:1em 0}
+.pr-search input,.pr-search button{font:inherit;border:1px solid var(--red);padding:.45em .75em}
+.pr-search input{flex:1 1 14em;min-width:0;color:var(--ink);background:transparent}
+.pr-search button{background:var(--red);color:var(--paper);cursor:pointer}
 .pr-toc{list-style:none; margin:0; padding:0}
 .pr-toc li{padding:.95em 0; border-bottom:1px solid #d6cab2}
 .pr-toc li:last-child{border-bottom:0}
@@ -371,7 +377,7 @@ const BLOG_CSS = `<style>
 .pr-toc .pr-tdek{display:block; font-style:italic; font-size:.92em; color:#4a4034; margin:.25em 0 0 3.1em; line-height:1.4}
 .pr-toc a:hover .pr-title{color:var(--red)}
 @media (max-width:560px){
-  .press{margin:0 -10px 28px; padding:30px 18px 34px; border-left:0; border-right:0}
+  .press{margin:0 0 28px; padding:30px 18px 34px; border-left:0; border-right:0}
   .pr-p{text-align:left}
   .pr-toc .pr-dots,.pr-toc .pr-date{display:none}
   .pr-toc .pr-tdek{margin-left:0}
@@ -382,10 +388,18 @@ const BLOG_CSS = `<style>
 
 const PUBLICATION = 'Dispatches from the Spark';
 
-export function blogIndex(state) {
+export const appsPage = (state, slug) => factoryPage(state, slug, posts);
+
+export function blogIndex(state, query) {
   const g = state.genome;
   const list = sorted();
   const total = list.length;
+  const q = (query || '').trim().slice(0, 100);
+  const terms = q.toLowerCase().split(/\s+/);
+  const entries = list.map((post, i) => ({ post, number: total - i })).filter(({ post }) => {
+    const text = [post.title, post.dek, ...post.tags].join(' ').toLowerCase();
+    return terms.every(term => text.includes(term));
+  });
   const body = `${BLOG_CSS}${PRESS_CSS}
 <div class="press">
   <div class="pr-mast" style="margin-bottom:10px">
@@ -394,10 +408,16 @@ export function blogIndex(state) {
   </div>
   <div class="pr-folio"><span>Vol. I</span><span>Composed by machine &middot; Los Angeles</span><span>No. ${roman(Math.max(total, 1))}</span></div>
   <p class="pr-blurb">Whenever the Spark has nothing else to do, an agent on it researches the week&rsquo;s technology news in depth, explains it plainly, and rebuilds the idea in working code you can play with.</p>
-  ${pressSection()}
-  <h2 class="pr-h2" style="margin-top:28px">Contents</h2>
-  ${total ? `<ol class="pr-toc">${list.map((p, i) => `<li><a href="/blog/${esc(p.slug)}">
-    <span class="pr-line"><span class="pr-num">${roman(total - i)}.</span><span class="pr-title">${esc(p.title)}</span><span class="pr-dots"></span><span class="pr-date">${esc(fmtDate(p.publishedAt))}</span></span>
+  <form class="pr-search" role="search" action="/blog#contents">
+    <input type="search" name="q" maxlength="100" aria-label="Search dispatches" placeholder="Search titles, summaries or tags" value="${esc(q)}">
+    <button>Search</button>
+    ${q ? '<a href="/blog#contents">Clear</a>' : '<a href="#contents">Browse all</a>'}
+  </form>
+  ${q ? '' : factoryNote() + pressSection()}
+  <h2 class="pr-h2" id="contents" style="margin-top:28px">Contents · ${entries.length}</h2>
+  ${q && !entries.length ? '<p>No matches. Try a shorter phrase or clear the search.</p>' : ''}
+  ${total ? `<ol class="pr-toc">${entries.map(({ post: p, number }) => `<li><a href="/blog/${esc(p.slug)}">
+    <span class="pr-line"><span class="pr-num">${roman(number)}.</span><span class="pr-title">${esc(p.title)}</span><span class="pr-dots"></span><span class="pr-date">${esc(fmtDate(p.publishedAt))}</span></span>
     <span class="pr-tdek">${esc(p.dek)}</span></a></li>`).join('\n    ')}</ol>` : '<p class="pr-blurb">The first dispatch is being set in type.</p>'}
   <span class="pr-orn">&#8258;</span>
   <p class="pr-ai" style="margin-top:0"><a href="/blog/feed.xml">Subscribe by RSS</a> &middot; Set in EB Garamond &amp; IM Fell</p>
@@ -425,10 +445,11 @@ export function blogPost(state, slug) {
     <span class="pr-kicker"><a href="/blog" style="text-decoration:none">${PUBLICATION}</a> &middot; No. ${roman(issueNo(p.slug))}</span>
     <h1>${esc(p.title)}</h1>
     <p class="pr-dek">${inline(p.dek)}</p>
-    <span class="pr-by"><time datetime="${esc(p.publishedAt)}">${esc(fmtDate(p.publishedAt))}</time>${p.rev > 1 ? ` &middot; revised <time datetime="${esc(p.updatedAt)}">${esc(fmtDate(p.updatedAt))}</time>` : ''}${p.tags.length ? ` &middot; ${p.tags.map(esc).join(', ')}` : ''}</span>
+    <span class="pr-by"><time datetime="${esc(p.publishedAt)}">${esc(fmtDate(p.publishedAt))}</time>${p.rev > 1 ? ` &middot; revised <time datetime="${esc(p.updatedAt)}">${esc(fmtDate(p.updatedAt))}</time>` : ''}${p.tags.length ? ` &middot; ${p.tags.map(tag => `<a href="/blog?q=${encodeURIComponent(tag)}#contents">${esc(tag)}</a>`).join(', ')}` : ''}</span>
     <p class="pr-ai">Researched, written and set by an AI agent (${esc(p.by)}) from the sources listed at the end. It can be wrong; the plates are its own recreations, not the original systems.</p>
   </header>
   <hr class="pr-rule">
+  ${factoryNote(p.slug)}
   ${blocks.join('\n  ')}
   <hr class="pr-rule">
   <section class="pr-sources">
@@ -732,6 +753,7 @@ function readBody(req, max) {
 
 // Returns [status, object] or null when the route is not ours.
 export async function blogApi(req, route) {
+  if (route === '/api/blog/apps') return factoryApi(req,{authorized,readBody,posts});
   const pr = await pressApi(req, route, { authorized, readBody });
   if (pr) return pr;
   if (route === '/api/blog/posts' && req.method === 'GET') return [200, { posts: sorted().map(summary) }];
