@@ -6,14 +6,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { ME } from '../src/content.js';
-import { bustById } from '../src/ascii.js';
+import zlib from 'node:zlib';
+import { readPlate, plateSvg } from '../src/engrave.js';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const font = (f) => `data:font/woff2;base64,${fs.readFileSync(path.join(root, 'public', 'fonts', f)).toString('base64')}`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const bust = bustById('caracalla').art.replace(/^\n/, '');
+const plate = (n) => readPlate(zlib.gunzipSync(fs.readFileSync(path.join(root, 'public', 'art', `${n}.plate`))));
+const bust = plateSvg(plate('antoninus'), { lines: 128 });
 
 const html = `<!doctype html><html><head><style>
 @font-face{font-family:Fell;src:url(${font('fell-roman.woff2')})}
@@ -27,11 +29,11 @@ h1{font:400 104px/0.95 Fell,serif;margin:18px 0 22px}
 .role{font:italic 40px/1.2 EBG,serif;margin:0}
 hr{border:0;border-top:3px double #231a14;width:420px;margin:30px 0}
 .note{font:italic 27px/1.35 EBG,serif;color:#3d3027;margin:0;max-width:560px}
-pre{margin:0;font:11.5px/1.02 ui-monospace,"DejaVu Sans Mono",monospace;color:#8a2b1c;justify-self:center}
+.bust svg{height:510px;fill:#8a2b1c;display:block}
 </style></head><body><div class="frame">
 <div><div class="kick">anotherdns.com</div><h1>${esc(ME.name)}</h1><p class="role">${esc(ME.role)}</p><hr>
 <p class="note">Simulation, reinforcement learning and agent systems. The site restyles itself every hour.</p></div>
-<pre>${esc(bust)}</pre></div></body></html>`;
+<div class="bust">${bust}</div></div></body></html>`;
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
 const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });

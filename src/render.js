@@ -9,7 +9,7 @@
 // coherent -- which a four-accent scheme does not.
 
 import { palette, effective } from './genome.js';
-import { carving } from './carving.js';
+import { carving, plateUrl, bustById, PIECES } from './carving.js';
 import { ornament, frieze } from './ascii-gen.js';
 import { ME } from './content.js';
 
@@ -93,7 +93,7 @@ ${f && g.spotlight ? `.entry[data-id="${f}"]{grid-column:1 / -1; border-top:2px 
 ${g.indexStyle === 'cards' ? `.index{gap:18px; margin-top:22px}
 .entry{border:${FRAMES[g.border] || FRAMES.hairline}; border-radius:var(--radius); padding:22px;
   grid-template-columns:minmax(0,1fr); gap:10px}` : ''}
-${g.worksLayout === 'ledger' ? '.spec{grid-template-columns:minmax(0,1fr); gap:10px; padding:36px 0}\n.spec pre.motif{display:none}' : ''}`;
+${g.worksLayout === 'ledger' ? '.spec{grid-template-columns:minmax(0,1fr); gap:10px; padding:36px 0}\n@media(min-width:901px){.spec .cutplate.motif{position:absolute; right:0; bottom:36px; width:auto; height:190px; aspect-ratio:1; -webkit-mask-position:right bottom; mask-position:right bottom}}' : ''}`;
 }
 
 function kickers(g) {
@@ -177,15 +177,15 @@ ${g.edition === 'atlas' ? `
  linear-gradient(var(--rule-ink),var(--rule-ink)) center/100% 1px no-repeat;
  border:1px solid var(--rule-ink);opacity:.68}
 .hero .heroart:before{width:81%;top:2%}
-.hero .bustbox{font-size:calc(1.85cqw * clamp(.98,${g.bustScale},1.02))}
+.hero .bustbox{width:calc(76% * clamp(.9,${g.bustScale},1.06));margin-top:3%}
 .hero .bustcap{letter-spacing:.09em;margin-top:24px}
 .hero .herotext p{font-style:italic;font-size:clamp(24px,2.45vw,42px)}
 ` : g.edition === 'broadside' ? `
 .hero .herotext .nameplate{font:400 23cqw/.94 Press,var(--book);letter-spacing:-.035em;margin:.3em 0 .35em}
 .hero .nameplate em{font-style:normal;padding:0;letter-spacing:-.03em}
-.hero .heroart{background:var(--etch);color:var(--folio);padding:5% 0 4%}
+.hero .heroart{--ground:var(--etch);background:var(--etch);color:var(--folio);padding:5% 0 4%}
 .hero .heroart:before{background:var(--folio);top:5%}
-.hero pre.bust,.hero .bustcap{color:var(--folio)}
+.hero .bust,.hero .bustcap{color:var(--folio)}
 .hero .bustcap{max-width:92%}
 .hero .folio-label{font-weight:600}
 @media(min-width:701px){.hero .herotext{width:94%;justify-self:center}}
@@ -357,19 +357,22 @@ ${g.friezeOn === false ? '.frieze{display:none}' : ''}
   transform:rotate(var(--seam)); opacity:.30}
 .plate > *:not(.seam),.card > *:not(.seam),.panel > *:not(.seam){position:relative; z-index:1}
 
-/* A monospace cell is ~0.6 as wide as it is tall; the <pre> is stretched 1.34x
-   vertically so the carvings keep the proportions of the photographs they came
-   from. The wrapper height is set in em from the real row count so the
-   transform still occupies honest layout space. */
-.bustbox{font-size:calc(11px * ${g.bustScale}); overflow:hidden;
-  transform:rotate(${(g.bustTilt ?? 0).toFixed(2)}deg)${g.bustFlip ? ' scaleX(-1)' : ''};
-  /* Feather the carving into the paper so it reads as a lit still rather than
-     a pasted rectangle. Both properties: WebKit still wants the prefix. */
-  -webkit-mask-image:radial-gradient(ellipse 74% 78% at 52% 44%, #000 46%, transparent 86%);
-  mask-image:radial-gradient(ellipse 74% 78% at 52% 44%, #000 46%, transparent 86%)}
-pre.bust{margin:0; color:var(--marble); font-family:${MONO}; font-size:1em;
-  line-height:1; letter-spacing:0; white-space:pre;
-  transform:scaleY(1.34); transform-origin:top center}
+/* The marble is linework in the page's own ink: each plate is a mask, so a
+   mutation recolours it without redrawing. .paper is the same stone filled with
+   the ground colour, which stops the ornament behind showing between the lines. */
+.bustbox{width:78%; aspect-ratio:5/6;
+  transform:rotate(${(g.bustTilt ?? 0).toFixed(2)}deg)${g.bustFlip ? ' scaleX(-1)' : ''}}
+.bust{position:relative; width:100%; height:100%; color:var(--etch)}
+.bust span,.bust canvas{position:absolute; inset:0; width:100%; height:100%}
+.bust span,.cutplate{background:currentColor; -webkit-mask:var(--cut) center bottom/contain no-repeat; mask:var(--cut) center bottom/contain no-repeat}
+.bust .paper{background:var(--ground,var(--folio))}
+.bust.lit .ink{visibility:hidden}
+.cutplate{color:var(--etch)}
+.cutplate.motif{width:clamp(110px,13vw,190px); aspect-ratio:4/5; -webkit-mask-position:center top; mask-position:center top}
+.cutplate.reliefband{width:100%; aspect-ratio:1226/340}
+.blk-relief{margin:clamp(22px,3vw,44px) 0 0}
+@media (max-width:700px){.cutplate.reliefband{aspect-ratio:2/1; -webkit-mask-size:cover; mask-size:cover; -webkit-mask-position:center; mask-position:center}}
+.reliefcap{margin:10px 0 0; font:11px/1.6 ${MONO}; letter-spacing:.08em; color:var(--etch)}
 .bustcap{margin-top:16px; color:var(--muted); font-size:9px; letter-spacing:3px;
   text-transform:uppercase; text-align:right; opacity:.85; max-width:100%; line-height:1.7}
 
@@ -389,8 +392,6 @@ pre.bust{margin:0; color:var(--marble); font-family:${MONO}; font-size:1em;
 /* ---------------------------------------------------------- specimens ---- */
 .spec{border-top:var(--rule); padding:52px 0; position:relative;
   display:grid; grid-template-columns:auto minmax(0,1fr); gap:44px}
-.spec pre.motif{margin:0; color:var(--accent); font-family:${MONO}; font-size:11px;
-  line-height:1.05; white-space:pre; opacity:.30}
 .spec .tag{display:block; font-size:9px; letter-spacing:calc(3.2px * var(--lt)); text-transform:uppercase;
   color:var(--accent2); margin:12px 0 20px}
 .beliefs{list-style:none; margin:18px 0 0; padding:0; counter-reset:belief; display:grid; gap:0}
@@ -468,7 +469,7 @@ footer a{color:var(--link)}
   .stage{padding:34px 22px 48px}
   .entry{grid-template-columns:minmax(0,1fr); gap:6px}
   .spec{grid-template-columns:minmax(0,1fr); gap:18px}
-  .spec pre.motif{display:none}
+  .spec .cutplate.motif{width:96px}
   .facts li,.skills li{grid-template-columns:minmax(0,1fr); gap:2px}
   .jobhead .when{margin-left:0; width:100%}
   table.log{display:block; overflow-x:auto; white-space:nowrap}
@@ -477,7 +478,7 @@ footer a{color:var(--link)}
    transition here makes every live mutation a dissolve rather than a jump. */
 @media (prefers-reduced-motion:no-preference){
   body,.rail,.stage,.plate,.panel,.entry,.spec,h1,h2,h3,p,a,.chip,.kicker,.num,
-  pre.bust,pre.motif,footer,td,th,.pill,.btn,.railfoot,.bustcap,hr.hr{
+  .bust span,.cutplate,footer,td,th,.pill,.btn,.railfoot,.bustcap,hr.hr{
     transition:color var(--t) ease, background-color var(--t) ease,
       border-color var(--t) ease, opacity calc(var(--t) * .6) ease,
       letter-spacing calc(var(--t) * .7) ease}
@@ -576,8 +577,7 @@ body{background:var(--folio)}
 .hero .heroart:before{content:"";position:absolute;top:2%;width:84%;aspect-ratio:1;border-radius:50%;border:1px solid var(--rule-ink);
  background:radial-gradient(circle, color-mix(in srgb,var(--accent) 13%,transparent),transparent 71%)}
 .hero .seam{inset:0 0 8%}
-.hero .bustbox{font-size:calc(1.95cqw * clamp(.88,${g.bustScale},1.08));width:max-content;max-width:100%}
-.hero pre.bust{color:var(--etch)}
+.hero .bustbox{width:calc(78% * clamp(.8,${g.bustScale},1.1))}
 .hero .bustcap{display:block;color:var(--etch);font-size:10px;letter-spacing:.12em;text-align:center;margin:14px 0 0;text-wrap:balance}
 .folio-label,.edition,.folio-link{font:500 11px/1.6 ${MONO};text-transform:uppercase;letter-spacing:.13em}
 .folio-label{display:flex;align-items:center;gap:14px;color:var(--etch)}
@@ -798,13 +798,20 @@ ${friezeBar(g)}
 
 export function bustBlock(g) {
   const b = carving(g);
-  const art = b.art.replace(/^\n/, '');
-  const rows = art.split('\n').length;
   return `<div class="plate heroart">
   <div class="seam"></div>
-  <div class="bustbox" style="height:${(rows * 1.34).toFixed(2)}em">
-    <pre class="bust" id="bust" data-bust="${esc(b.key)}" aria-hidden="true">${esc(art)}</pre>
+  <div class="bustbox">
+    <div class="bust" id="bust" data-bust="${esc(b.key)}" role="img" aria-label="${esc(b.label)}">
+      <span class="paper" style="--cut:url('${esc(b.silhouette)}')"></span><span class="ink" style="--cut:url('${esc(b.key)}')"></span>
+    </div>
   </div>
   <div class="bustcap" id="bustcap">${esc(b.name)} &mdash; ${esc(b.caption)}</div>
 </div>`;
+}
+
+// Any other plate, as an ink-coloured picture. `cls` sizes it.
+export function plateBlock(name, cls, lines = 90, g = {}) {
+  const src = plateUrl({ b: name, k: 'contour', n: lines, r: g.invert ? 1 : 0 });
+  const title = PIECES[name]?.title || bustById(name).caption;
+  return `<div class="cutplate ${cls}" role="img" aria-label="Engraving: ${esc(title)}" style="--cut:url('${esc(src)}')"></div>`;
 }

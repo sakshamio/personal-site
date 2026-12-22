@@ -3,8 +3,10 @@
 
 import { DEFAULT_GENOME, applyProposal, palette, reflexProposal, SCHEMA, effective } from '../src/genome.js';
 import { emptyMind, restoreMind, parseDecision, decide, arcProgress, briefing, LIMITS } from '../src/mind.js';
-import { carving, carvingLumens } from '../src/carving.js';
-import { LUMENS } from '../src/lumens.js';
+import fs from 'node:fs';
+import zlib from 'node:zlib';
+import { carving, parsePlate, drawPlate, PLATE_NAMES } from '../src/carving.js';
+import { readPlate, STYLES } from '../src/engrave.js';
 import { stylesheet } from '../src/render.js';
 import { ornament, frieze } from '../src/ascii-gen.js';
 import { home, works, dossier, lab } from '../src/pages.js';
@@ -194,23 +196,25 @@ console.log('4. mind');
     check(typeof b === 'string' && b.length > 200 && !/undefined|NaN/.test(b), 'briefing rendered badly');
   }
 
-  // Chimeras: every pair and seam renders, and glyphs and lumens stay aligned.
+  // Engraving: every plate decodes, every pair and seam draws, and the URL the page asks for is one the server accepts.
+  const P = {};
+  for (const n of PLATE_NAMES) P[n] = readPlate(zlib.gunzipSync(fs.readFileSync(new URL(`../public/art/${n}.plate`, import.meta.url))));
+  const load = (n) => P[n], params = (u) => new URL(u, 'http://x').searchParams;
+  const ok = (svg) => /^<svg [^>]+><path d="M[-\d]/.test(svg) && !/NaN|undefined|Infinity/.test(svg) && svg.length > 9000;
   const busts = SCHEMA.bust.of;
+  let n = 0;
   for (const a of busts) for (const b of busts) for (const stitch of SCHEMA.stitch.of) {
-    const cg = applyProposal(DEFAULT_GENOME, { bust: a, bustB: b, stitch, stitchAt: 0.3 }).genome;
-    const c = carving(cg);
-    const lum = carvingLumens(LUMENS, cg);
-    const ra = c.art.replace(/^\n/, '').split('\n').length;
-    const rl = lum ? lum.replace(/^\n/, '').split('\n').length : ra;
-    check(c.art.length > 50 && ra === rl, `chimera ${a}+${b}:${stitch} rows ${ra} vs lumens ${rl}`);
-    if (stitch !== 'none' && a !== b) {
-      // Cell for cell: a suture in the glyphs is a groove in the lumens.
-      const G = c.art.replace(/^\n/, '').split('\n'), Lr = lum.replace(/^\n/, '').split('\n');
-      let off = 0;
-      G.forEach((row, y) => [...row].forEach((ch, x) => { if ('|+-/'.includes(ch) && Lr[y][x] !== 'K' && Lr[y][x] !== '.') off++; }));
-      check(off === 0, `chimera ${a}+${b}:${stitch} ${off} sutures misaligned with lumens`);
-    }
+    const burin = STYLES[n++ % STYLES.length];
+    const cg = applyProposal(DEFAULT_GENOME, { bust: a, bustB: b, stitch, stitchAt: 0.3, burin, burinLines: 80 }).genome;
+    const c = carving(cg), q = parsePlate(params(c.key));
+    check(q && q.b === a && q.k === burin && q.n === 80, `plate url ${c.key} did not parse`);
+    if (stitch === 'none' || a !== b) check(ok(drawPlate(q, load)), `plate ${a}+${b}:${stitch}:${burin} drew badly`);
   }
+  for (const n of PLATE_NAMES) check(ok(drawPlate(parsePlate(params(`/?b=${n}`)), load)), `plate ${n} drew badly`);
+  for (const bad of ['', '?b=../../etc/passwd', '?b=augustus&k=<svg>', '?b=augustus&d=column&s=vertical', '?b=augustus&d=verus&s=x', '?b=__proto__', '?b=augustus&d=constructor&s=vertical']) {
+    check(parsePlate(params('/' + bad)) === null, `bad plate request accepted: ${bad}`);
+  }
+  check(parsePlate(params('/?b=augustus&n=1e9&at=-4&r=77')).n <= 180, 'plate line count not clamped');
 }
 
 console.log('5. browser-safe modules');

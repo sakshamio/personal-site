@@ -11,8 +11,8 @@
 
 import { stylesheet, bustBlock } from '/js/render.js';
 import { SCHEMA, applyProposal, palette, effective, isNight } from '/js/genome.js';
-import { LUMENS, ALPHABET } from '/js/lumens.js';
-import { carving, carvingLumens } from '/js/carving.js';
+import { engrave, sutures, readPlate } from '/js/engrave.js';
+import { carving, composePlate, cutOpts, plateFile } from '/js/carving.js';
 import { ornament } from '/js/ascii-gen.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -212,18 +212,8 @@ function renumber(g) {
 
 function paintBust(g) {
   const host = $('.plate.heroart');
-  if (!host) return;
-  const c = carving(g);
-  if ($('#bust')?.dataset.bust !== c.key) {
-    // A different carving: replace the whole plate, then re-arm relighting.
-    host.outerHTML = bustBlock(g);
-    field = null;
-  }
-  const box = $('.bustbox');
-  if (box) {
-    const rows = c.art.replace(/^\n/, '').split('\n').length;
-    box.style.height = `${(rows * 1.34).toFixed(2)}em`;
-  }
+  if (!host || $('#bust')?.dataset.bust === carving(g).key) return;
+  host.outerHTML = bustBlock(g);     // a different plate: replace it; the light is re-armed on the next move
 }
 
 function paintContrast(g) {
@@ -244,68 +234,49 @@ function paintContrast(g) {
 
 // ------------------------------------------------------------ relighting ---
 
-// The carvings ship as a luminance field as well as glyphs. Taking the gradient
-// of that field gives a usable surface normal, so the marble can be re-lit from
-// an arbitrary direction in the browser: the light follows the pointer and the
-// relief turns with it.
-const RAMP = ' ░▒▓█';
-let field = null;
-
-function buildField() {
-  // A chimera is relit as one surface: the two luminance fields are stitched
-  // exactly as the glyphs were, sutures included.
-  const raw = shown ? carvingLumens(LUMENS, shown) : null;
-  if (!raw) return null;
-  const rows = raw.replace(/^\n/, '').split('\n');
-  const h = rows.length;
-  const w = Math.max(...rows.map((r) => r.length));
-  const lum = new Float32Array(w * h);
-  const inside = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const ch = rows[y][x];
-      const i = ALPHABET.indexOf(ch ?? '.');
-      if (ch === undefined || ch === '.' || i < 0) continue;
-      inside[y * w + x] = 1;
-      lum[y * w + x] = i / (ALPHABET.length - 1);
-    }
+// The first paint is a drawing the server made. When the pointer moves over the
+// marble the browser fetches the plate itself (tone and relief), and redraws the
+// same engraving with the lamp moved: same module, same lines, different light.
+const plateCache = new Map();
+const fetchPlate = (name) => {
+  if (!plateCache.has(name)) {
+    plateCache.set(name, fetch(plateFile(name)).then((r) => {
+      if (!r.ok) throw new Error(r.status);
+      return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    }).then((b) => readPlate(new Uint8Array(b))));
+    plateCache.get(name).catch(() => plateCache.delete(name));
   }
-  return { w, h, lum, inside };
+  return plateCache.get(name);
+};
+let lit = null;      // { key, p, q } for the plate on screen, once loaded
+
+async function loadLit() {
+  const c = carving(shown);
+  if (lit?.key === c.key) return lit;
+  const parts = {};
+  for (const n of [c.q.b, c.q.d].filter(Boolean)) parts[n] = await fetchPlate(n);
+  return (lit = { key: c.key, q: c.q, p: composePlate(c.q, (n) => parts[n]) });
 }
 
-function relight(lx, ly) {
-  const pre = $('#bust');
-  if (!pre) return;
-  if (!field) field = buildField();
-  if (!field) return;
-  const { w, h, lum, inside } = field;
-
-  // Light direction in the plane, plus a fixed elevation. Normalised so the
-  // strength of the effect does not depend on how far the pointer travelled.
-  const len = Math.hypot(lx, ly) || 1;
-  const Lx = lx / len, Ly = ly / len, Lz = 0.72;
-
-  let out = '';
-  for (let y = 0; y < h; y++) {
-    let row = '';
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x;
-      if (!inside[i]) { row += ' '; continue; }
-      const l = lum[i];
-      // Central differences, clamped at the silhouette so the rim does not
-      // read as a crater.
-      const gx = ((inside[i + 1] ? lum[i + 1] : l) - (inside[i - 1] ? lum[i - 1] : l)) * 0.5;
-      const gy = ((inside[i + w] ? lum[i + w] : l) - (inside[i - w] ? lum[i - w] : l)) * 0.5;
-      // Relief strength: the field is shallow, so the normal is exaggerated.
-      const nx = -gx * 5.2, ny = -gy * 5.2, nz = 1;
-      const nlen = Math.hypot(nx, ny, nz) || 1;
-      const lambert = Math.max(0, (nx * Lx + ny * Ly + nz * Lz) / nlen);
-      const v = Math.min(1, Math.max(0, l * 0.58 + lambert * 0.62));
-      row += RAMP[1 + Math.round((1 - v) * (RAMP.length - 2))];
-    }
-    out += (y ? '\n' : '') + row.replace(/\s+$/, '');
-  }
-  pre.textContent = out;
+async function relight(lx, ly) {
+  const el = $('#bust');
+  if (!el || !shown || typeof DecompressionStream === 'undefined') return;
+  const s = await loadLit().catch(() => null);
+  if (!s || el.dataset.bust !== s.key || !el.isConnected) return;
+  let cv = el.querySelector('canvas');
+  if (!cv) cv = el.appendChild(document.createElement('canvas'));
+  const dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(el.clientWidth * dpr), H = Math.round(el.clientHeight * dpr);
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const ctx = cv.getContext('2d'), { p, q } = s, k = Math.min(W / p.w, H / p.h) / 10;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.setTransform(k, 0, 0, k, (W - p.w * 10 * k) / 2, H - p.h * 10 * k);   // contain, standing on the bottom edge
+  ctx.fillStyle = ctx.strokeStyle = getComputedStyle(el).color;
+  // The lamp keeps some of its height, and a mirrored bust sees it mirrored.
+  const light = { x: Math.max(-1.4, Math.min(1.4, lx)) * (shown.bustFlip ? -1 : 1), y: Math.max(-1.4, Math.min(1.4, ly)) };
+  for (const d of engrave(p, { ...cutOpts(q), light })) ctx.fill(new Path2D(d));
+  if (p.seam) { ctx.lineWidth = p.h / 23; ctx.lineCap = 'round'; ctx.stroke(new Path2D(sutures(p, p.h / 30))); }
+  el.classList.add('lit');
 }
 
 function armRelighting() {
@@ -323,7 +294,7 @@ function armRelighting() {
     py = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
     if (queued) return;
     queued = true;
-    requestAnimationFrame(() => { queued = false; relight(px, py); });
+    requestAnimationFrame(() => relight(px, py).finally(() => { queued = false; }));
   }, { passive: true });
 }
 

@@ -132,7 +132,7 @@ export const EXPLAINERS = {
   'hpc-sim': {
     kicker: 'Explainer 01',
     title: 'Seven engines, pulling on each other',
-    lede: `A cluster simulator is only interesting where its parts collide. A scheduler that ignores racks spreads a job across the fabric, which makes its collectives slower, which keeps nodes busy longer, which heats the racks, which throttles the clock, which makes the job later still. Below, the same simulator is run four times, each time isolating one of those couplings.`,
+    lede: `A cluster simulator is only interesting where its parts collide. A scheduler that ignores racks spreads a job across the fabric, which makes its collectives slower, which keeps nodes busy longer, which heats the racks, which throttles the clock, which makes the job later still. The first four experiments run the same small simulator, each isolating one of those couplings. The last two use its December 2026 hardware model: what a 72-GPU rack buys you, and how much of a new chip's peak speed reaches a training run.`,
     live: {
       url: 'https://ui-production-cec3.up.railway.app',
       label: 'Open the live simulator',
@@ -179,7 +179,29 @@ export const EXPLAINERS = {
         controls: [
           { type: 'button', key: 'run', label: 'Re-run the sweep' },
         ],
-        note: `Run in the regime where the question is real: long jobs on a machine that fails often enough to interrupt them. With short jobs the answer is always "do not bother", which teaches nothing. This is the shape Young and Daly derive analytically — the optimum grows with the square root of the checkpoint cost and the mean time between failures.`,
+        note: `Run in the regime where the question is real: long jobs on a machine that fails often enough to interrupt them. With short jobs the answer is always "do not bother", which teaches nothing. This is the shape Young and Daly derive analytically — the optimum grows with the square root of the checkpoint cost and the mean time between failures. Published rates for real clusters differ sixfold: Meta's Llama 3 run saw one interruption per 50,000 GPU-hours, a 480-GPU B200 cluster in 2026 one per 27,000, and an older Meta research cluster one per 8,000.`,
+      },
+      {
+        id: 'racks',
+        title: 'Why the server became a rack',
+        caption: `A mixture-of-experts model such as DeepSeek-V3 holds 671 billion parameters but uses only 37 billion for each token. The experts are spread over many GPUs, so every layer has to send tokens to whichever GPUs hold the right experts and collect the results. Here the same 144 GPUs are wired two ways. <em>Spread the experts over 8 GPUs and the wiring hardly matters. Spread them over 24 or 72 and the servers have to use the network</em>, while the rack keeps everything on its fast internal links. The narrow layout is not free: watch the memory per GPU.`,
+        controls: [
+          { type: 'select', key: 'ep', label: 'Spread experts over', value: '72',
+            options: [['8', '8 GPUs'], ['24', '24 GPUs'], ['72', '72 GPUs']] },
+          { type: 'select', key: 'chip', label: 'Chip', value: 'gb300',
+            options: [['gb300', 'GB300'], ['rubin', 'Vera Rubin']] },
+        ],
+        note: `These are the simulator's predictions, not measurements. Its efficiency was fitted to four NVIDIA results on GB300, which it reproduces to within about 26%. On two GB200 results it had not seen, it came out 15% and 21% too fast. The exchange is assumed not to overlap with computing; real systems hide part of it, so the gap shown is an upper estimate.`,
+      },
+      {
+        id: 'generations',
+        title: 'Peak speed is not training speed',
+        caption: `Each pair compares a published specification with the measured speed of training DeepSeek-V3, both relative to GB200. GB300 has the same peak FP8 rate as GB200 and still trains 1.31 times faster. Vera Rubin's peak is 3.5 times GB300's, but at equal GPU counts it finished only about 1.9 times sooner. <em>The simulator uses the measured figure.</em> Switch the specification to see which one comes closest.`,
+        controls: [
+          { type: 'select', key: 'spec', label: 'Compare with', value: 'fp8',
+            options: [['fp8', 'Peak FP8'], ['hbm', 'Memory bandwidth'], ['watts', 'Power per GPU']] },
+        ],
+        note: `Two sources are chained here. GB200 to GB300 is NVIDIA's published tokens per second per GPU on 256 GPUs. GB300 to Rubin is the average of the MLPerf Training v6.1 results at 512 and 1,024 GPUs. NVIDIA calls its Rubin specifications preliminary, and the power figures come from system vendors, not from NVIDIA.`,
       },
     ],
   },

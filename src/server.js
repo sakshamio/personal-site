@@ -2,12 +2,15 @@ import {sparkPage,sparkPanel} from './spark.js';
 import {catalog} from './factory.js';
 import {appsPage} from './blog.js';
 import http from 'node:http';
+import zlib from 'node:zlib';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SRC_DIR = path.dirname(fileURLToPath(import.meta.url));
 
+import { readPlate } from './engrave.js';
+import { PLATE_NAMES, parsePlate, drawPlate } from './carving.js';
 import { DEFAULT_GENOME, applyProposal, reflexProposal, auditProposal } from './genome.js';
 import { emptyMind, restoreMind, parseDecision, decide, arcProgress } from './mind.js';
 import * as monster from './monster.js';
@@ -273,8 +276,8 @@ const send = (res, code, type, body, extra = {}) => {
 // The browser recomputes the stylesheet with the very same modules the server
 // uses, so the clamps and the contrast floor have exactly one implementation.
 // Only these files are reachable -- it is an allowlist, not a directory server.
-const CLIENT_MODULES = new Set(['genome.js', 'ascii.js', 'carving.js', 'content.js', 'render.js',
-  'studies.js', 'studio.js', 'studio-ui.js', 'tool-engine.js', 'lumens.js', 'client.js', 'ascii-gen.js', 'sim-hpc.js', 'viz-common.js', 'viz-hpc-sim.js', 'viz-immortal-daemon.js',
+const CLIENT_MODULES = new Set(['genome.js', 'engrave.js', 'carving.js', 'content.js', 'render.js',
+  'studies.js', 'studio.js', 'studio-ui.js', 'tool-engine.js', 'client.js', 'ascii-gen.js', 'sim-hpc.js', 'moe-model.js', 'viz-common.js', 'viz-hpc-sim.js', 'viz-immortal-daemon.js',
   'viz-modernbert.js', 'viz-populace.js', 'viz-ai-labyrinth.js', 'viz-app-factory.js', 'viz-slack-hermes.js']);
 
 // Self-hosted OFL fonts for the blog's letterpress setting (licences alongside).
@@ -294,6 +297,33 @@ function serveModule(res, name) {
   } catch {
     return send(res, 404, 'text/plain', 'not found');
   }
+}
+
+// Engraved plates. SVGs are drawn on demand from the prepared maps and kept, gzipped, in a small LRU; the
+// request is parsed to enums and clamped integers first, so the set of possible drawings is bounded.
+const plates = new Map(), drawings = new Map();
+const ART_DIR = path.join(SRC_DIR, '..', 'public', 'art');
+const loadPlate = (name) => {
+  if (!plates.has(name)) plates.set(name, readPlate(zlib.gunzipSync(fs.readFileSync(path.join(ART_DIR, `${name}.plate`)))));
+  return plates.get(name);
+};
+function serveArt(req, res, name, params) {
+  const year = { 'Cache-Control': 'public, max-age=31536000, immutable' };
+  const file = /^([a-z]+)\.plate$/.exec(name)?.[1];
+  if (file && PLATE_NAMES.has(file)) {
+    return send(res, 200, 'application/octet-stream', fs.readFileSync(path.join(ART_DIR, name)), year);
+  }
+  const q = name === 'plate.svg' ? parsePlate(params) : null;
+  if (!q) return send(res, 404, 'text/plain', 'not found');
+  const key = JSON.stringify(q);
+  let gz = drawings.get(key);
+  if (gz) drawings.delete(key);
+  else gz = zlib.gzipSync(drawPlate(q, loadPlate), { level: 6 });
+  drawings.set(key, gz);
+  if (drawings.size > 48) drawings.delete(drawings.keys().next().value);
+  const zipped = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+  return send(res, 200, 'image/svg+xml; charset=utf-8', zipped ? gz : zlib.gunzipSync(gz),
+    { ...year, Vary: 'Accept-Encoding', ...(zipped ? { 'Content-Encoding': 'gzip' } : {}) });
 }
 
 const server = http.createServer(async (req, res) => {
@@ -397,6 +427,7 @@ const server = http.createServer(async (req, res) => {
       default: {
         if (route.startsWith('/js/')) return serveModule(res, route.slice(4));
         if (getIndexNowKey() && route === `/${getIndexNowKey()}.txt`) return send(res, 200, 'text/plain; charset=utf-8', getIndexNowKey());
+        if (route.startsWith('/art/')) return serveArt(req, res, route.slice(5), url.searchParams);
         if (route === '/og/blog.png' || route === '/og/site.png') {
           try { return send(res, 200, 'image/png', fs.readFileSync(path.join(SRC_DIR, '..', 'public', 'og', route.slice(4))), { 'Cache-Control': 'public, max-age=86400' }); } catch { /* not built */ }
         }

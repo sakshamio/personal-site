@@ -72,10 +72,10 @@ button and the playground stay hidden rather than sitting there dead.
 - **The model thinks out loud.** A summoned operation is streamed, and SGLang's
   `reasoning_content` deltas are forwarded to the page, so you watch it
   deliberate before it commits.
-- **The carvings are lit by the pointer.** `src/lumens.js` ships each bust's
-  luminance field; the client takes its gradient as a surface normal and
-  re-quantises against a light direction that follows the cursor. The marble
-  turns as you move across it.
+- **The marbles are lit by the pointer.** Each bust is an engraving, not an
+  image. When the pointer moves, the browser fetches the plate's tone and relief
+  maps and redraws the same linework with the lamp moved, using the same module
+  the server drew the first paint with.
 - **`/lab` has a playground.** Live controls for every field in `SCHEMA`, with
   the contrast readout updating as you drag. Every change is routed through the
   *real* `applyProposal`, so a control cannot produce a state the server would
@@ -114,7 +114,8 @@ API only shells out to Slurm at request time, which is why it boots without it.
 Each project has an interactive page at `/works/<id>` built around live
 simulations rather than diagrams of simulations:
 
-- **hpc-sim** — four scenes over one genuinely coupled simulator
+- **hpc-sim** — two scenes on 2026 rack-scale hardware (`src/moe-model.js`, tested
+  against the Python model) and four over one genuinely coupled simulator
   (`src/sim-hpc.js`: workload, scheduler, fabric, compute, storage, thermal,
   failure). Backfill against FCFS on an identical seeded stream; locality-blind
   against topology-aware placement, with spine load as the consequence;
@@ -190,18 +191,21 @@ somewhere else. So the band on the home page is animated *and* reacts to the
 mouse, and the same functions produce the static friezes between sections and
 the frame-zero render the server sends for visitors without JavaScript.
 
-## The busts
+## The engravings
 
-Not drawn by hand. [`tools/carve.py`](tools/carve.py) converts open-access
-photographs of actual Roman marble portraits from the Metropolitan Museum of
-Art (all public domain) into block ASCII. Two details do the work: it corrects
-for the monospace cell aspect (a cell is 0.6 as wide as it is tall, and the
-`<pre>` is stretched 1.34× vertically), and it flood-fills the museum backdrop
-away from a fixed reference rather than thresholding on brightness — marble and
-a grey backdrop are the same brightness, so a threshold erases the sitter.
+Not drawn by hand. [`tools/plates.py`](tools/plates.py) cuts real Roman marbles
+out of the Metropolitan Museum of Art's open-access photographs (all public
+domain, object numbers in `src/carving.js`) and stores two maps per piece: how
+light the stone is, and an approximate relief. [`src/engrave.js`](src/engrave.js)
+turns those into vector linework the way an engraver would: parallel lines that
+bend over the form and swell in the dark, with a second set crossing in the deep
+shadows. On a dark page the plate is cut in reverse, so lines swell in the light.
 
-Regenerate with `python3 tools/carve.py`. Images are cached in `tools/.cache`
-and are not committed.
+The agent chooses the sitter, an optional donor (the two faces are registered by
+eye line and chin, then sutured), the fineness of the cut, and the technique:
+`contour`, `crosshatch`, `stipple` or `mosaic`. Plates are served as SVG masks
+from `/art/plate.svg`, so a palette change recolours them without a redraw.
+The relief map is a drawing aid, not a measurement of the sculpture.
 
 ## Running it
 
@@ -254,13 +258,12 @@ src/
   pages.js     the four pages
   content.js   all copy and resume data (the mutator cannot reach this)
   client.js    the interactive layer; served to the browser as a module
-  ascii.js     generated — do not edit by hand
-  carving.js   chimeras: stitches two busts (glyphs and lumens) along a seam
-  lumens.js    generated — per-cell luminance for pointer relighting
+  engrave.js   tone + relief -> copperplate linework; grafts two sitters
+  carving.js   the cast, and what the genome asks the engraver for
   explainers.js  copy and control definitions for the project pages
   viz-common.js  scene harness: palette, canvas, loop, reduced motion
   viz-*.js       one module per project, exporting named scenes
-tools/carve.py the bust converter
+tools/plates.py photograph -> tone and relief maps (public/art)
 test/fuzz.mjs  the safety proof
 ```
 

@@ -1,6 +1,5 @@
-import { esc, page, bustBlock, ago, fieldBand, friezeBar } from './render.js';
+import { esc, page, bustBlock, ago, fieldBand, friezeBar, plateBlock } from './render.js';
 import { studyMarkup } from './studies.js';
-import { MOTIFS } from './ascii.js';
 import { ME, INTRO, PROJECTS, RESUME } from './content.js';
 import { palette, SCHEMA, effective } from './genome.js';
 import { arcProgress } from './mind.js';
@@ -48,6 +47,11 @@ ${frontispiece(g)}
   <span><a href="/spark"><span class="pulse${state.alive ? '' : ' off'}" data-vital="pulse"></span>DGX Spark · <span data-vital="spark">${state.alive ? 'Reachable' : 'Down'}</span> ↗</a></span>
   <a href="/lab">How this gallery redesigns itself every hour ↗</a>
   <span>Revision <span data-vital="rev">${g.rev}</span></span>
+</div>
+
+<div class="blk-relief">
+  ${plateBlock('garlands', 'reliefband', 110, g)}
+  <div class="reliefcap">Marble sarcophagus with garlands, ca. 200–225 CE &mdash; engraved from the Met's photograph</div>
 </div>
 
 <div class="flow">
@@ -99,7 +103,7 @@ export function works(state) {
 
 <section class="specs" style="margin-top:40px" data-renumber>
   ${shownOrder(g).map((p, i) => `<article class="spec" id="${esc(p.id)}" data-id="${esc(p.id)}">
-    <pre class="motif" aria-hidden="true">${esc(MOTIFS[p.motif] || MOTIFS.column)}</pre>
+    ${plateBlock(p.motif, 'motif', p.motif === 'column' ? 150 : 84, g)}
     <div>
       <span class="num">${n2(i)}</span>
       <h3 style="margin-top:14px">${esc(p.name)}</h3>

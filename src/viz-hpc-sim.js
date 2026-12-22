@@ -1,4 +1,5 @@
-// Four scenes over one coupled cluster simulator (src/sim-hpc.js).
+// Four scenes over one coupled cluster simulator (src/sim-hpc.js), and two
+// over the simulator's training-step model (src/moe-model.js).
 //
 // Each scene runs the same seven engines and isolates one coupling, because a
 // coupling is the thing that is hard to believe from prose: that a scheduler
@@ -8,6 +9,7 @@
 
 import { readPalette, onRestyle, fitCanvas, loop, reducedMotion, label, controls, clamp } from '/js/viz-common.js';
 import { createCluster, step, metrics, POLICIES } from '/js/sim-hpc.js';
+import { moeStep, GENERATIONS } from '/js/moe-model.js';
 
 const DT = 0.5;              // simulated seconds per engine tick
 const SPEED = 26;            // simulated seconds per wall-clock second
@@ -367,4 +369,116 @@ function resilience(root, canvas) {
   addEventListener('resize', render, { passive: true });
 }
 
-export const scenes = { sched, fabric: fabricScene, thermal: thermalScene, resilience };
+// ------------------------------------------------- 5. the scale-up domain ---
+// The same 144 GPUs as racks of 72 and as servers of 8. Only the reach of the
+// fast links differs.
+
+function racks(root, canvas) {
+  let p = readPalette();
+  let cfg = { chip: 'gb300', ep: '72' };
+  const both = () => [8, 72].map((domain) => ({
+    domain, ...moeStep({ chip: cfg.chip, domain, ep: Number(cfg.ep) }),
+  }));
+
+  function render() {
+    const { ctx, w, h } = fitCanvas(canvas, 300);
+    ctx.clearRect(0, 0, w, h);
+    const narrow = w < 520;
+    const rows = both();
+    const scale = Math.max(...[8, 24, 72].map((ep) => moeStep({ chip: cfg.chip, domain: 8, ep }).total));
+    const x0 = 22, plotW = w - 44 - 58;
+
+    rows.forEach((r, i) => {
+      const y = 22 + i * 132;
+      label(ctx, r.domain === 8 ? '18 servers of 8' : '2 racks of 72', x0, y, p, { size: 10, color: p.accent });
+      // One tick per GPU; an expert group is lit, breaks mark the slow links.
+      const cell = (w - 44) / 72;
+      for (let g = 0; g < 72; g++) {
+        const lit = g < Number(cfg.ep);
+        ctx.fillStyle = lit ? (r.inside ? p.accent : p.accent2) : p.hairline;
+        ctx.fillRect(x0 + g * cell, y + 14, Math.max(1.5, cell - (r.domain === 8 && g % 8 === 7 ? 3.5 : 1)), 16);
+      }
+      label(ctx, r.inside ? 'experts share one fast domain' : 'experts span servers: network speed',
+        x0, y + 44, p, { size: 8.5, color: r.inside ? p.muted : p.accent2 });
+
+      const by = y + 60, bh = 26;
+      const cw = (r.compute / scale) * plotW, ew = (r.expert / scale) * plotW;
+      ctx.fillStyle = p.accent;
+      ctx.fillRect(x0, by, cw, bh);
+      ctx.fillStyle = p.accent2;
+      ctx.fillRect(x0 + cw, by, Math.max(1, ew), bh);
+      label(ctx, `${r.total.toFixed(1)} s`, x0 + cw + ew + 8, by + bh / 2 + 1, p, { size: 10, color: p.accent });
+    });
+    label(ctx, narrow ? 'computing, then exchanging' : 'one training step: computing, then exchanging tokens between experts', x0, h - 10, p, { size: 8.5 });
+  }
+
+  function readouts() {
+    const el = root.querySelector('[data-readouts]');
+    if (!el) return;
+    const [s, r] = both();
+    el.innerHTML =
+      stat(`${(s.total / r.total).toFixed(2)}×`, 'Servers vs racks, step time', s.total / r.total > 1.05) +
+      stat(`${((s.expert / s.total) * 100).toFixed(0)}%`, 'Exchanging, servers of 8', !s.inside) +
+      stat(`${((r.expert / r.total) * 100).toFixed(0)}%`, 'Exchanging, racks of 72') +
+      stat(`${r.mem.toFixed(0)} GB`, `Memory per GPU, of ${r.budget}`);
+  }
+
+  const draw = () => { render(); readouts(); };
+  const read = controls(root, (v) => { cfg = { ...cfg, ...v }; draw(); });
+  cfg = { ...cfg, ...read() };
+  onRestyle(() => { p = readPalette(); render(); });
+  draw();
+  addEventListener('resize', render, { passive: true });
+}
+
+// --------------------------------------------------- 6. peak vs delivered ---
+
+function generations(root, canvas) {
+  let p = readPalette();
+  let cfg = { spec: 'fp8' };
+  const NAMES = { fp8: 'peak FP8', hbm: 'memory bandwidth', watts: 'power per GPU' };
+
+  function render() {
+    const { ctx, w, h } = fitCanvas(canvas, 300);
+    ctx.clearRect(0, 0, w, h);
+    const x0 = 22, y0 = h - 40, plotH = h - 92, max = 3.6;
+    const colW = (w - 44) / GENERATIONS.length;
+    ctx.fillStyle = p.hairline; ctx.fillRect(x0, 12, 10, 10);
+    label(ctx, NAMES[cfg.spec], x0 + 16, 18, p, { size: 9 });
+    ctx.fillStyle = p.accent; ctx.fillRect(x0 + 140, 12, 10, 10);
+    label(ctx, 'measured training speed', x0 + 156, 18, p, { size: 9 });
+    ctx.strokeStyle = p.hairline;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(w - 22, y0); ctx.stroke();
+
+    GENERATIONS.forEach((g, i) => {
+      const cx = x0 + (i + 0.5) * colW, bw = Math.min(56, colW * 0.32);
+      const bars = [[g[cfg.spec] / GENERATIONS[0][cfg.spec], p.hairline, p.muted], [g.delivered, p.accent, p.accent]];
+      bars.forEach(([v, fill, ink], k) => {
+        const bh = (v / max) * plotH, bx = cx + (k ? 3 : -bw - 3);
+        ctx.fillStyle = fill;
+        ctx.fillRect(bx, y0 - bh, bw, bh);
+        label(ctx, `${v.toFixed(2)}×`, bx + bw / 2, y0 - bh - 10, p, { size: 9, align: 'center', color: ink });
+      });
+      label(ctx, g.name, cx, y0 + 16, p, { size: 9.5, align: 'center', color: p.accent });
+    });
+  }
+
+  function readouts() {
+    const el = root.querySelector('[data-readouts]');
+    if (!el) return;
+    const [, b, r] = GENERATIONS;
+    el.innerHTML =
+      stat(`${(r[cfg.spec] / b[cfg.spec]).toFixed(2)}×`, `Rubin over GB300, ${NAMES[cfg.spec]}`) +
+      stat(`${(r.delivered / b.delivered).toFixed(2)}×`, 'Rubin over GB300, measured') +
+      stat(`${((r.delivered / r.watts) / (b.delivered / b.watts)).toFixed(2)}×`, 'Training speed per watt');
+  }
+
+  const draw = () => { render(); readouts(); };
+  const read = controls(root, (v) => { cfg = { ...cfg, ...v }; draw(); });
+  cfg = { ...cfg, ...read() };
+  onRestyle(() => { p = readPalette(); render(); });
+  draw();
+  addEventListener('resize', render, { passive: true });
+}
+
+export const scenes = { sched, fabric: fabricScene, thermal: thermalScene, resilience, racks, generations };

@@ -1,104 +1,78 @@
-// Chimeras: hand-written, unlike ascii.js and lumens.js, which tools/carve.py
-// regenerates. Kept separate so a re-carve cannot erase it.
+// The cast, and what the genome asks the engraver for.
+//
+// Every sitter is a real Roman marble in the Metropolitan Museum of Art, from
+// its open-access photographs (public domain; object numbers below).
+// tools/plates.py prepares them, engrave.js draws them.
 
-import { bustById } from './ascii.js';
+import { STYLES, FACE, graft, plateSvg, silhouetteSvg } from './engrave.js';
 
-// ------------------------------------------------------------- chimera -----
-// You are stitched together; sometimes it shows. Two carvings are centred in a
-// common frame and the cells on one side of a seam come from the sitter, the
-// rest from the donor. Where the seam crosses stone it is sutured. The same
-// function stitches the glyphs (ascii.js) and the luminance fields (lumens.js),
-// so the browser relights a chimera exactly as it relights a single sitter.
-// `ref` fixes the geometry. Glyph art has trailing spaces trimmed while the
-// matching luminance grid does not, so measuring each separately would centre
-// them a column apart and relighting would smear across the seam. Stitching
-// the lumens with the glyphs as `ref` puts every cell in the same place.
-export function stitchGrids(aText, bText, mode, at, blank, suture, ref = null) {
-  const rowsOf = (t) => t.replace(/^\n/, '').split('\n');
-  const A = rowsOf(aText), B = rowsOf(bText);
-  const RA = ref ? rowsOf(ref[0]) : A, RB = ref ? rowsOf(ref[1]) : B;
-  // Register the two sitters by their heads, not their bounding boxes. The carvings differ in pose and drape
-  // (Constantine is a three-quarter head over a wide mantle, Caracalla a frontal head 21 columns narrower), so
-  // centring the boxes put one face across the other's shoulder. The anchor is the top of the stone and the
-  // mean column of the stone in the upper 45% of the rows: roughly the crown of the head and its centre line.
-  const anchor = (rows) => {
-    const top = Math.max(0, rows.findIndex((r) => /[^ ]/.test(r)));
-    const last = top + Math.max(1, Math.round((rows.length - top) * 0.45));
-    let sum = 0, n = 0;
-    for (let y = top; y < last && y < rows.length; y++) {
-      for (let x = 0; x < rows[y].length; x++) if (rows[y][x] !== ' ') { sum += x; n++; }
-    }
-    return { top, cx: n ? Math.round(sum / n) : Math.floor(Math.max(...rows.map((r) => r.length)) / 2) };
-  };
-  const widthOf = (rows) => Math.max(...rows.map((r) => r.length));
-  const KA = anchor(RA), KB = anchor(RB);
-  const left = Math.min(-KA.cx, -KB.cx), right = Math.max(widthOf(RA) - KA.cx, widthOf(RB) - KB.cx);
-  const up = Math.min(-KA.top, -KB.top), down = Math.max(RA.length - KA.top, RB.length - KB.top);
-  const W = right - left, H = down - up;
-  const GA = { ox: -KA.cx - left, oy: -KA.top - up }, GB = { ox: -KB.cx - left, oy: -KB.top - up };
-  const cell = (rows, g, x, y) => {
-    const row = rows[y - g.oy];
-    if (row === undefined) return blank;
-    const ch = row[x - g.ox];
-    return ch === undefined ? blank : ch;
-  };
-  const t = Math.min(0.75, Math.max(0.25, Number(at) || 0.5));
-  const side = (x, y) => {
-    const u = (x + 0.5) / W, v = (y + 0.5) / H;
-    if (mode === 'horizontal') return v < t;
-    if (mode === 'diagonal') return (u + v) / 2 < t;
-    return u < t;                                   // vertical
-  };
-  const out = [];
-  for (let y = 0; y < H; y++) {
-    let row = '';
-    for (let x = 0; x < W; x++) {
-      const a = side(x, y);
-      const ch = a ? cell(A, GA, x, y) : cell(B, GB, x, y);
-      const edge = a !== side(x + 1, y) || a !== side(x, y + 1);
-      row += edge && ch !== blank ? suture(x, y) : ch;
-    }
-    out.push(blank === ' ' ? row.replace(/\s+$/, '') : row);
-  }
-  // Lead with a newline like the hand-set busts: <pre> swallows exactly one,
-  // so a blank first row survives instead of shifting the whole carving up.
-  return '\n' + out.join('\n');
-}
+export const BUSTS = [
+  { id: 'augustus',    met: 247993, name: 'AVGVSTVS',     caption: 'marble portrait of the emperor, ca. 14–37 CE' },
+  { id: 'caligula',    met: 248851, name: 'GAIVS',        caption: 'known as Caligula, 37–41 CE' },
+  { id: 'constantine', met: 252884, name: 'CONSTANTINVS', caption: 'portrait head, ca. 325–370 CE' },
+  { id: 'herodotos',   met: 245829, name: 'HERODOTVS',    caption: 'the historian, 2nd century CE' },
+  { id: 'woman',       met: 248897, name: 'MATRONA',      caption: 'portrait bust of a woman, ca. 100–120 CE' },
+  { id: 'caracalla',   met: 253592, name: 'CARACALLA',    caption: 'portrait of the emperor, 212–217 CE' },
+  { id: 'antoninus',   met: 253386, name: 'ANTONINVS PIVS', caption: 'portrait of the emperor, ca. 138–161 CE' },
+  { id: 'verus',       met: 248783, name: 'LVCIVS VERVS', caption: 'the co-emperor, broken at the brow, 161–169 CE' },
+  { id: 'faustina',    met: 255868, name: 'FAVSTINA',     caption: 'the empress, veiled, ca. 161–180 CE' },
+  { id: 'athlete',     met: 248579, name: 'ATHLETA',      caption: 'marble head of an athlete, ca. 138–192 CE' },
+];
 
-const SUTURE = { vertical: (x, y) => (y % 2 ? '+' : '|'), horizontal: (x) => (x % 2 ? '+' : '-'), diagonal: (x, y) => ((x + y) % 2 ? '+' : '/') };
+// Plates that are not portraits: architecture and relief for the other pages.
+export const PIECES = {
+  column:   { met: 250646, title: 'Marble column with base and capital, ca. 117–138 CE' },
+  capital:  { met: 252548, title: 'Marble pilaster capital, 1st century CE' },
+  eros:     { met: 254643, title: 'Eros leaning on a reversed torch, sarcophagus fragment, mid-2nd century CE' },
+  lions:    { met: 854888, title: 'Marble sarcophagus with lions felling antelope, 3rd century CE' },
+  garlands: { met: 239584, title: 'Marble sarcophagus with garlands, ca. 200–225 CE' },
+};
 
-// The carving the genome asks for: one sitter, or a chimera with a stable key
-// (so the client can tell when it has to re-carve).
-// Constantine is carved in three-quarter profile; the others face the viewer. A seam
-// through two faces in different poses lines up no features at all (an eye meets an
-// ear), so for a mismatched pair the graft keeps the primary's face whole and takes
-// the donor only beyond it. The caption reports the seam actually used.
-const POSE = { constantine: 'profile' };
-const poseOf = (id) => POSE[id] || 'frontal';
-function seamAt(g, a, b) {
-  const asked = Math.round((g.stitchAt ?? 0.5) * 100) / 100;
-  if (poseOf(a.id) === poseOf(b.id)) return asked;
-  return Math.max(asked, g.stitch === 'horizontal' ? 0.62 : 0.7);
-}
+export const PLATE_NAMES = new Set([...BUSTS.map((b) => b.id), ...Object.keys(PIECES)]);
+export const bustById = (id) => BUSTS.find((b) => b.id === id) || BUSTS[0];
+const SEAMS = ['vertical', 'horizontal', 'diagonal'];
+
+// Bump when engrave.js or the plates change: plate URLs are cached for a year.
+const EDITION = 1;
+
+// On a dark ground the ink is lighter than the paper, so the plate is cut in reverse.
+export const isReverse = (g) => !!g.invert !== (g.edition === 'broadside');
 
 export function carving(g) {
-  const a = bustById(g.bust);
-  if (!g.stitch || g.stitch === 'none' || g.bustB === a.id) return { key: a.id, art: a.art, name: a.name, caption: a.caption };
-  const b = bustById(g.bustB);
-  const at = seamAt(g, a, b);
+  const a = bustById(g.bust), b = bustById(g.bustB);
+  const joined = SEAMS.includes(g.stitch) && b.id !== a.id;
+  const at = Math.round((g.stitchAt ?? 0.5) * 100);
+  const q = { b: a.id, k: STYLES.includes(g.burin) ? g.burin : 'contour', n: Math.round(g.burinLines || 132), r: isReverse(g) ? 1 : 0 };
+  if (joined) Object.assign(q, { d: b.id, s: g.stitch, at });
   return {
-    key: `${a.id}+${b.id}:${g.stitch}:${at}`,
-    art: stitchGrids(a.art, b.art, g.stitch, at, ' ', SUTURE[g.stitch] || SUTURE.vertical),
-    name: `${a.name} / ${b.name}`,
-    caption: `chimera, ${g.stitch} graft at ${Math.round(at * 100)}%`,
+    q, key: plateUrl(q), silhouette: plateUrl({ ...q, k: 'paper' }),
+    name: joined ? `${a.name} / ${b.name}` : a.name,
+    caption: joined ? `chimera, ${g.stitch} graft at ${at}%` : a.caption,
+    label: joined ? `Engraving of two Roman marble portraits grafted into one: ${a.name} and ${b.name}` : `Engraving of a Roman marble: ${a.name}, ${a.caption}`,
   };
 }
 
-export function carvingLumens(lumens, g) {
-  const a = bustById(g.bust);
-  if (!g.stitch || g.stitch === 'none' || g.bustB === a.id) return lumens[a.id];
-  const b = bustById(g.bustB);
-  if (!lumens[a.id] || !lumens[b.id]) return lumens[a.id];
-  // Sutures read as a shallow groove: a fixed mid-dark level.
-  return stitchGrids(lumens[a.id], lumens[b.id], g.stitch, seamAt(g, a, b), '.', () => 'K', [a.art, b.art]);
+export const plateUrl = (q) => `/art/plate.svg?${Object.entries({ ...q, v: EDITION }).map(([k, v]) => `${k}=${v}`).join('&')}`;
+export const plateFile = (name) => `/art/${name}.plate?v=${EDITION}`;
+
+// Query -> a clean request, or null. Everything is an enum or a clamped integer.
+export function parsePlate(params) {
+  const int = (k, d, lo, hi) => { const v = Number.parseInt(params.get(k) ?? d, 10); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+  const b = params.get('b'), d = params.get('d'), s = params.get('s'), k = params.get('k') || 'contour';
+  if (!PLATE_NAMES.has(b) || !(STYLES.includes(k) || k === 'paper')) return null;
+  const q = { b, k, n: int('n', 132, 40, 180), r: int('r', 0, 0, 1) };
+  if (d) {
+    if (!Object.hasOwn(FACE, b) || !Object.hasOwn(FACE, d) || !SEAMS.includes(s)) return null;
+    Object.assign(q, { d, s, at: int('at', 50, 25, 75) });
+  }
+  if (PIECES[b]) q.bend = b === 'garlands' ? 0.02 : 0.04;
+  return q;
 }
+
+// `load(name)` returns a decoded plate.
+export const composePlate = (q, load) => (q.d ? graft(load(q.b), load(q.d), FACE[q.b], FACE[q.d], q.s, q.at / 100) : load(q.b));
+export const cutOpts = (q) => ({ style: q.k, lines: q.n, reverse: !!q.r, bend: q.bend });
+export const drawPlate = (q, load) => {
+  const p = composePlate(q, load);
+  return q.k === 'paper' ? silhouetteSvg(p) : plateSvg(p, cutOpts(q));
+};

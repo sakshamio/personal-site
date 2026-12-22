@@ -37,9 +37,10 @@ export const PROJECTS = [
     tag: 'simulation · PDES · React Flow',
     url: 'https://github.com/sakshamio/hpc-sim',
     blurb: `A drag-and-drop, gamified training environment for building and operating GPU clusters. Trainees design a cluster, run workloads against it, break it, and learn why it broke.`,
-    detail: `Built around a custom conservative parallel-discrete-event core with seven coupled in-process engines — workload, scheduler, compute, fabric, storage, thermal and failure. Upstream simulators (Slurm, Astra-sim, Batsim/SimGrid) are used as offline validation oracles rather than live dependencies, so the runtime stays fast and self-contained. The fabric model is calibrated against Astra-sim; a 15-concept pedagogy catalog annotates every scheduling decision with what happened, why, and how it maps to real machines.`,
+    detail: `Built around a custom conservative parallel-discrete-event core with seven coupled in-process engines — workload, scheduler, compute, fabric, storage, thermal and failure. Upstream simulators (Slurm, Astra-sim, Batsim/SimGrid) are used as offline validation oracles rather than live dependencies, so the runtime stays fast and self-contained. The fabric model is calibrated against Astra-sim, and the training model is checked against NVIDIA's published results from Hopper to GB300; a 15-concept pedagogy catalog annotates every scheduling decision with what happened, why, and how it maps to real machines.`,
     facts: [
       ['Core', 'Conservative PDES, 7 coupled engines'],
+      ['Hardware', '15 accelerators, A100 to Vera Rubin, TPU and Trainium'],
       ['Scheduling', 'FCFS, EASY-backfill, fairshare, topology-aware'],
       ['Failures', 'MTBF Poisson, SDC, slow NIC, BMC hang, CRAC loss'],
       ['Front end', 'React Flow canvas + react-three-fiber rack theatre'],
@@ -48,7 +49,7 @@ export const PROJECTS = [
   {
     id: 'immortal-daemon',
     name: 'The Immortal Daemon',
-    motif: 'torch',
+    motif: 'eros',
     tag: 'reinforcement learning · chaos · GRPO',
     url: 'https://github.com/sakshamio/immortal-daemon',
     blurb: `An RL environment where the agent must keep a realistic cloud application alive while chaos batters it — and every reward is machine-verifiable, not judged by a model.`,
@@ -63,7 +64,7 @@ export const PROJECTS = [
   {
     id: 'modernbert',
     name: 'legal-financial-modernbert-150m',
-    motif: 'amphora',
+    motif: 'herodotos',
     tag: 'pretraining from scratch · Matryoshka embeddings',
     url: 'https://github.com/sakshamio/legal-financial-modernbert-150m',
     blurb: `A 150M-parameter ModernBERT encoder trained from random init — no pretrained checkpoint, no distillation — on public legal and financial documents, then turned into a Matryoshka embedding model whose vectors truncate without retraining.`,
@@ -79,7 +80,7 @@ export const PROJECTS = [
   {
     id: 'populace',
     name: 'Populace',
-    motif: 'laurel',
+    motif: 'woman',
     tag: 'agent simulation · opinion dynamics · Go',
     url: 'https://github.com/sakshamio/Populace',
     blurb: `A world-scale persona simulation: grounded personas on a real globe living daily routines and reacting to events, with a language model authoring what each kind of person makes of the news and a Go engine doing the per-capita work.`,
@@ -94,7 +95,7 @@ export const PROJECTS = [
   {
     id: 'ai-labyrinth',
     name: 'AI Labyrinth',
-    motif: 'maze',
+    motif: 'lions',
     tag: 'defensive security · synthetic data · evaluation',
     url: 'https://github.com/sakshamio/ai-labyrinth',
     blurb: 'Can an AI agent tell when it has wandered into a decoy? I built two versions of the same application to find out.',
@@ -108,7 +109,7 @@ export const PROJECTS = [
   {
     id: 'app-factory',
     name: 'App Factory',
-    motif: 'press',
+    motif: 'capital',
     tag: 'generative software · simulation · browser tools',
     url: '/apps', action: 'Open App Factory',
     blurb: 'A dispatch about inference speed became a simulator for scheduling jobs. App Factory looks for a new experiment in the blog each day.',
@@ -122,7 +123,7 @@ export const PROJECTS = [
   {
     id: 'slack-hermes',
     name: 'Slack × Hermes',
-    motif: 'thread',
+    motif: 'athlete',
     tag: 'agent orchestration · Slack · local inference',
     url: '/spark', action: 'Inside the Spark',
     blurb: 'I can ask for an app in Slack, close my laptop and follow the build in one thread while Hermes works on the Spark.',

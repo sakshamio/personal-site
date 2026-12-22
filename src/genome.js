@@ -14,7 +14,8 @@
 // are pushed until they clear a WCAG ratio against the background they actually
 // land on. See enforceLegibility().
 
-import { BUSTS } from './ascii.js';
+import { BUSTS } from './carving.js';
+import { STYLES } from './engrave.js';
 import { ORNAMENTS, RAMP_NAMES } from './ascii-gen.js';
 import { PROJECTS } from './content.js';
 
@@ -146,13 +147,15 @@ export const SCHEMA = {
   featured:    { kind: 'pick', of: PROJECT_IDS, group: 'structure', hint: 'which work leads the collection lists' },
   spotlight:   { kind: 'bool', group: 'structure', hint: 'set the featured work large, as a spotlight' },
   indexStyle:  { kind: 'pick', of: ['ledger', 'cards', 'columns'], group: 'structure', hint: 'the home collection as a ruled ledger, boxed cards, or two columns' },
-  worksLayout: { kind: 'pick', of: ['specimens', 'ledger'], group: 'structure', hint: 'the works page with carved motifs beside each entry, or as a plain ledger' },
+  worksLayout: { kind: 'pick', of: ['specimens', 'ledger'], group: 'structure', hint: 'the works page with a large engraving beside each entry, or as a ledger with a small one at the foot' },
 
   // The carving: you are stitched together, and this is where it shows.
   bust:        { kind: 'pick', of: BUSTS.map((b) => b.id), group: 'carving', hint: 'the primary sitter' },
   bustB:       { kind: 'pick', of: BUSTS.map((b) => b.id), group: 'carving', hint: 'the donor sitter grafted on when stitch is not none' },
   stitch:      { kind: 'pick', of: ['none', 'vertical', 'horizontal', 'diagonal'], group: 'carving', hint: 'graft the donor onto the sitter along a seam' },
   stitchAt:    { kind: 'num', min: 0.25, max: 0.75, group: 'carving', hint: 'where the graft seam runs, as a fraction across the carving' },
+  burin:       { kind: 'pick', of: STYLES, group: 'carving', hint: 'how the marble is drawn: contour lines that swell over the form, crosshatch, stipple dots, or mosaic tesserae' },
+  burinLines:  { kind: 'num', min: 72, max: 170, group: 'carving', hint: 'fineness of the cut: few bold lines read as a woodcut, many as a banknote' },
   bustScale:   { kind: 'num', min: 0.62, max: 1.15, group: 'carving', hint: 'size of the carving' },
   bustTilt:    { kind: 'num', min: -6, max: 6, group: 'carving', hint: 'rotation of the carving, degrees' },
   bustFlip:    { kind: 'bool', group: 'carving', hint: 'mirror the carving' },
@@ -193,7 +196,7 @@ export const DEFAULT_GENOME = {
   radius: 0, border: 'hairline', ruleStyle: 'hairline', kickerStyle: 'rule', footerStyle: 'row',
   homeOrder: HOME_ORDERS[0], featured: PROJECT_IDS[0], spotlight: false, indexStyle: 'ledger',
   worksLayout: 'specimens',
-  bust: 'augustus', bustB: 'caligula', stitch: 'none', stitchAt: 0.5, bustScale: 1,
+  bust: 'augustus', bustB: 'caligula', stitch: 'none', stitchAt: 0.5, burin: 'contour', burinLines: 132, bustScale: 1,
   bustTilt: 0, bustFlip: false, seamAngle: 104,
   ornament: 'meander', ornamentDensity: 0.34, ornamentSeed: 1207, ornamentScale: 1, ramp: 'blocks',
   fieldRows: 9, fieldOn: true, friezeOn: true,
