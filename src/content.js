@@ -67,14 +67,14 @@ export const PROJECTS = [
     tag: 'pretraining from scratch · Matryoshka embeddings',
     url: 'https://github.com/sakshamio/legal-financial-modernbert-150m',
     blurb: `A 150M-parameter ModernBERT encoder trained from random init — no pretrained checkpoint, no distillation — on public legal and financial documents, then turned into a Matryoshka embedding model whose vectors truncate without retraining.`,
-    detail: `124 GB of deduplicated corpus becomes 25.79B tokens, 80% legal and financial against 20% FineWeb-Edu, under a 50,368-token vocabulary carrying 156 domain tokens. Stage-1 pretraining runs 271,000 steps to 71B tokens — 475 tokens per parameter — at roughly 28,400 tok/s in bf16 with sparse prediction and full torch.compile. The dedup pass is a Go program doing 604 MB/s, 24× the Python reference. All of it on a single desk-side GB10.`,
+    detail: `124 GB of deduplicated corpus becomes 25.79B tokens, 80% legal and financial against 20% FineWeb-Edu, under a 50,368-token vocabulary carrying 156 domain tokens. The stage-1 plan is 271,000 steps to 71B tokens — 475 tokens per parameter — at roughly 28,400 tok/s in bf16 with sparse prediction and full torch.compile. The dedup pass is a Go program doing 604 MB/s, 24× the Python reference. All of it on a single desk-side GB10.`,
     facts: [
       ['Params', '149.7M, ModernBERT-base geometry, random init'],
       ['Corpus', '124 GB deduplicated → 25.79B tokens'],
       ['Schedule', '271k steps → 71B tokens → 2.76 epochs'],
       ['Hub', 'sakshamio/legal-financial-modernbert-150m'],
     ],
-    note: 'Stage-1 pretraining in progress. Published checkpoints are early and no quality claims are made yet.',
+    note: 'No checkpoint is published yet: the Hub repository holds the tokenizer, model config and training plan. No quality claims are made.',
   },
   {
     id: 'populace',
@@ -87,7 +87,7 @@ export const PROJECTS = [
     facts: [
       ['Scale', '1M personas · 7.5M ties · ~13 ms/tick'],
       ['Views', 'Globe, morphing equirectangular map, group chat'],
-      ['Model path', 'Railway → Cloudflare Tunnel → SGLang on the Spark'],
+      ['Model path', 'Railway → Cloudflare Tunnel → gateway → Qwen4 on Basalt, on the Spark'],
       ['Live', 'populace-production.up.railway.app'],
     ],
   },

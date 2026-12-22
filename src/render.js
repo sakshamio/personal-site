@@ -83,7 +83,7 @@ function structure(g) {
 ${order.map((name, i) => `.blk-${name}{order:${i}}`).join(' ')}
 .index,.specs{display:grid; grid-template-columns:${cols}; column-gap:30px}
 .specs{grid-template-columns:minmax(0,1fr)}
-${f ? `.entry[data-id="${f}"],.spec[data-id="${f}"]{order:-1}` : ''}
+${f ? `.entry[data-id="${f}"],.spec[data-id="${f}"],.project-jumps a[data-id="${f}"]{order:-1}` : ''}
 ${f && g.spotlight ? `.entry[data-id="${f}"]{grid-column:1 / -1; border-top:2px solid var(--accent)}
 .entry[data-id="${f}"] h3{font-size:clamp(30px,4.6vw,62px)}
 .entry[data-id="${f}"] .num{opacity:.75}
@@ -393,6 +393,14 @@ pre.bust{margin:0; color:var(--marble); font-family:${MONO}; font-size:1em;
   line-height:1.05; white-space:pre; opacity:.30}
 .spec .tag{display:block; font-size:9px; letter-spacing:calc(3.2px * var(--lt)); text-transform:uppercase;
   color:var(--accent2); margin:12px 0 20px}
+.beliefs{list-style:none; margin:18px 0 0; padding:0; counter-reset:belief; display:grid; gap:0}
+.beliefs li{counter-increment:belief; display:grid; grid-template-columns:2.4em minmax(0,1fr); column-gap:10px;
+  padding:12px 0; border-top:1px solid var(--hairline)}
+.beliefs li:last-child{border-bottom:1px solid var(--hairline)}
+.beliefs li::before{content:counter(belief, decimal-leading-zero); grid-row:1 / span 2; color:var(--accent);
+  font:400 12px/1.6 ${MONO}}
+.beliefs p{margin:0; font-size:15px; line-height:1.5; max-width:72ch; overflow-wrap:anywhere}
+.beliefs .since{margin-top:4px; font:400 11px/1.4 ${MONO}; color:var(--muted); text-transform:uppercase; letter-spacing:.06em}
 .facts{list-style:none; margin:18px 0 0; padding:16px 0 0; display:grid; gap:7px;
   border-top:1px solid var(--hairline)}
 .facts li{font-size:12.5px; display:grid; grid-template-columns:158px minmax(0,1fr);
@@ -510,6 +518,7 @@ footer a{color:var(--link)}
 .btn.ctl{margin-top:0; cursor:pointer; background:none; font-family:inherit}
 .readouts{display:flex; flex-wrap:wrap; gap:10px 30px; margin-top:20px; min-height:1px}
 .stat{display:grid; gap:3px}
+.readouts .thread-study{flex:1 1 100%; margin-top:6px}
 .stat b{font-family:var(--display); font-size:clamp(20px,2.4vw,30px); color:var(--accent);
   font-weight:400; line-height:1}
 .stat span{font-size:9px; letter-spacing:2.2px; text-transform:uppercase; color:var(--muted)}
@@ -639,7 +648,7 @@ body{background:var(--folio)}
 .project-jumps{display:flex;flex-wrap:wrap;gap:8px 28px;margin:32px 0 0}
 .project-jumps a{font:20px/1.4 var(--book);text-decoration:none;color:var(--ink);padding:5px 0}
 .project-jumps a:hover{text-decoration:underline;text-underline-offset:4px}
-.project-jumps span{font:12px monospace;color:var(--etch);margin-right:4px}
+.project-jumps .jn{font:12px monospace;color:var(--etch);margin-right:4px}
 .spec{scroll-margin-top:18px}
 .study{margin:32px 0;padding:clamp(16px,4vw,56px);background:var(--folio);border:1px solid var(--rule-ink);color:var(--ink);font:clamp(19px,1.6vw,24px)/1.42 var(--book)}
 .study h2{font:400 clamp(34px,4vw,62px)/1 var(--book);text-transform:none;letter-spacing:-.035em;margin:20px 0;color:var(--etch)}
@@ -737,7 +746,8 @@ export const ldJson = (o) => `<script type="application/ld+json">${JSON.stringif
 export function page({ g, state, path, title, body, meta = {} }) {
   const url = SITE_ORIGIN + (meta.canonical || path);
   const desc = meta.description || `${ME.name} — ${ME.role}. Simulation, reinforcement learning and agentic systems. This site mutates itself every hour.`;
-  const img = meta.image ? SITE_ORIGIN + meta.image : '';
+  // Every page gets a share card: blog pages pass their own, the rest use the site card (tools/og-site.mjs).
+  const img = SITE_ORIGIN + (meta.image || '/og/site.png');
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -753,7 +763,7 @@ export function page({ g, state, path, title, body, meta = {} }) {
 <meta property="og:site_name" content="${esc(ME.name)}">
 ${img ? `<meta property="og:image" content="${esc(img)}">
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="${esc(meta.imageAlt || title)}">
+<meta property="og:image:alt" content="${esc(meta.imageAlt || (meta.image ? title : `${ME.name}, ${ME.role}, beside a carved marble bust`))}">
 <meta name="twitter:card" content="summary_large_image">` : '<meta name="twitter:card" content="summary">'}
 <meta name="twitter:title" content="${esc(meta.ogTitle || title)}">
 <meta name="twitter:description" content="${esc(meta.description || g.tagline)}">

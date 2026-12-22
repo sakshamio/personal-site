@@ -275,7 +275,7 @@ const send = (res, code, type, body, extra = {}) => {
 // Only these files are reachable -- it is an allowlist, not a directory server.
 const CLIENT_MODULES = new Set(['genome.js', 'ascii.js', 'carving.js', 'content.js', 'render.js',
   'studies.js', 'studio.js', 'studio-ui.js', 'tool-engine.js', 'lumens.js', 'client.js', 'ascii-gen.js', 'sim-hpc.js', 'viz-common.js', 'viz-hpc-sim.js', 'viz-immortal-daemon.js',
-  'viz-modernbert.js', 'viz-populace.js']);
+  'viz-modernbert.js', 'viz-populace.js', 'viz-ai-labyrinth.js', 'viz-app-factory.js', 'viz-slack-hermes.js']);
 
 // Self-hosted OFL fonts for the blog's letterpress setting (licences alongside).
 // Fixed, never taken from the Host header (it is reflected into CSP and cached responses).
@@ -397,8 +397,8 @@ const server = http.createServer(async (req, res) => {
       default: {
         if (route.startsWith('/js/')) return serveModule(res, route.slice(4));
         if (getIndexNowKey() && route === `/${getIndexNowKey()}.txt`) return send(res, 200, 'text/plain; charset=utf-8', getIndexNowKey());
-        if (route === '/og/blog.png') {
-          try { return send(res, 200, 'image/png', fs.readFileSync(path.join(SRC_DIR, '..', 'public', 'og', 'blog.png')), { 'Cache-Control': 'public, max-age=86400' }); } catch { /* not built */ }
+        if (route === '/og/blog.png' || route === '/og/site.png') {
+          try { return send(res, 200, 'image/png', fs.readFileSync(path.join(SRC_DIR, '..', 'public', 'og', route.slice(4))), { 'Cache-Control': 'public, max-age=86400' }); } catch { /* not built */ }
         }
         if (route.startsWith('/fonts/')) {
           const name = route.slice('/fonts/'.length);

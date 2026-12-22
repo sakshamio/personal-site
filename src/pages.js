@@ -7,6 +7,13 @@ import { arcProgress } from './mind.js';
 import { explainerFor } from './explainers.js';
 
 const n2 = (i) => String(i + 1).padStart(2, '0');
+// The genome's featured project is shown first (render.js lifts it with CSS order), so the list is rendered
+// in that order too and numbered by position on screen. Numbers attached to projects read as a mistake
+// when the agent moves one to the top. client.js renumbers after a live mutation changes the featured one.
+const shownOrder = (g) => {
+  const f = PROJECTS.find((p) => p.id === g?.featured);
+  return f ? [f, ...PROJECTS.filter((p) => p !== f)] : PROJECTS;
+};
 
 function frontispiece(g, lab = false) {
   const heading = lab ? 'h2' : 'h1';
@@ -63,8 +70,8 @@ ${friezeBar(g)}
 <section class="blk-collection">
   <span class="kicker">The collection</span>
   <h2>Selected projects</h2>
-  <div class="index">
-    ${PROJECTS.map((p, i) => `<a class="entry" data-id="${esc(p.id)}" href="/works/${esc(p.id)}">
+  <div class="index" data-renumber>
+    ${shownOrder(g).map((p, i) => `<a class="entry" data-id="${esc(p.id)}" href="/works/${esc(p.id)}">
       <span class="num">${n2(i)}</span>
       <div>
         <h3>${esc(p.name)}</h3>
@@ -85,13 +92,13 @@ export function works(state) {
   <span class="kicker">The collection</span>
   <h1>Projects</h1>
   <p class="lede" style="margin-top:22px">Explore ${PROJECTS.length} projects in simulation, machine learning and agent systems. Open an explainer to try an experiment in your browser.</p>
-  <nav class="project-jumps" aria-label="Jump to a project">
-    ${PROJECTS.map((p,i)=>`<a href="#${esc(p.id)}"><span>${n2(i)}</span> ${esc(p.name)}</a>`).join('')}
+  <nav class="project-jumps" aria-label="Jump to a project" data-renumber>
+    ${shownOrder(g).map((p,i)=>`<a href="#${esc(p.id)}" data-id="${esc(p.id)}"><span class="jn">${n2(i)}</span> ${esc(p.name)}</a>`).join('')}
   </nav>
 </section>
 
-<section class="specs" style="margin-top:40px">
-  ${PROJECTS.map((p, i) => `<article class="spec" id="${esc(p.id)}" data-id="${esc(p.id)}">
+<section class="specs" style="margin-top:40px" data-renumber>
+  ${shownOrder(g).map((p, i) => `<article class="spec" id="${esc(p.id)}" data-id="${esc(p.id)}">
     <pre class="motif" aria-hidden="true">${esc(MOTIFS[p.motif] || MOTIFS.column)}</pre>
     <div>
       <span class="num">${n2(i)}</span>
@@ -183,9 +190,9 @@ function mindSection(state) {
   <span class="kicker">Mind</span>
   <h2>What it believes about itself</h2>
   ${seen ? `<p class="lede" style="margin-top:18px">&ldquo;${esc(seen)}&rdquo;</p>` : ''}
-  <ol class="facts" style="margin-top:18px">
+  <ol class="beliefs">
     ${m.convictions.length
-      ? m.convictions.map((c) => `<li><span>${esc(c.text)}</span><b class="muted small">since rev ${c.since}</b></li>`).join('\n    ')
+      ? m.convictions.map((c) => `<li><p>${esc(c.text)}</p><span class="since">held since rev ${c.since}</span></li>`).join('\n    ')
       : '<li class="muted">No convictions yet.</li>'}
   </ol>
 
@@ -377,7 +384,7 @@ ${x?.live ? '' : '<hr class="hr">'}
   <span class="kicker">Next</span>
   <div class="index">
     ${PROJECTS.filter((q) => q.id !== p.id).map((q) => `<a class="entry" href="/works/${esc(q.id)}">
-      <span class="num">${n2(PROJECTS.indexOf(q))}</span>
+      <span class="num">${n2(shownOrder(g).indexOf(q))}</span>
       <div><h3>${esc(q.name)}</h3><p>${esc(q.blurb)}</p></div>
     </a>`).join('\n    ')}
   </div>

@@ -24,7 +24,18 @@ const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const DEMO_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const LANG = /^[a-z0-9+#.-]{0,20}$/i;
 const BLOCK_TYPES = new Set(['h2', 'h3', 'p', 'list', 'code', 'demo', 'quote', 'callout', 'table']);
-const DEFAULT_BY = 'Qwen4-35B-A3B on a DGX Spark';
+// Who writes the posts. The Spark's gateway sends the blog agents' text requests to Muse Glimmer 1.5 first
+// (falling back to Qwen4 when its slots are full) since it restarted with that route on 2026-12-21 22:54 PST;
+// before that every request went to Qwen4. A post's byline follows when it was published, unless the publisher
+// names the model itself. BLOG_DEFAULT_BY overrides the current default when the routing changes again.
+const QWEN_BY = 'Qwen4-35B-A3B on a DGX Spark';
+const MIXED_BY = 'Muse Glimmer 1.5 and Qwen4-35B-A3B on a DGX Spark';
+const GLIMMER_FROM = '2026-12-22T06:54:42.000Z';
+const CURRENT_BY = process.env.BLOG_DEFAULT_BY || MIXED_BY;
+const DEFAULT_BY = CURRENT_BY;
+export function defaultBy(publishedAt) {
+  return publishedAt && String(publishedAt) < GLIMMER_FROM ? QWEN_BY : CURRENT_BY;
+}
 
 let dir = null;
 const posts = new Map(); // slug -> post
@@ -45,7 +56,9 @@ export function initBlog(dataDir) {
     try {
       const raw = JSON.parse(fs.readFileSync(path.join(dir, 'posts', f), 'utf8'));
       const { post } = validate(raw);
-      posts.set(post.slug, { ...post, publishedAt: raw.publishedAt, updatedAt: raw.updatedAt, rev: raw.rev || 1 });
+      // A stored Qwen4 byline on a post published after the Glimmer route was the old default, not a record.
+      const by = post.by && !(post.by === QWEN_BY && String(raw.publishedAt) >= GLIMMER_FROM) ? post.by : defaultBy(raw.publishedAt);
+      posts.set(post.slug, { ...post, by, publishedAt: raw.publishedAt, updatedAt: raw.updatedAt, rev: raw.rev || 1 });
     } catch (e) {
       console.error('[blog] skipping invalid', f, e.message);
     }
@@ -182,7 +195,7 @@ export function validate(raw) {
         if (!SLUG.test(s)) fail(`tags[${i}] must be lowercase-dashed`);
         return s;
       }),
-      by: str(raw.by, 'by', 80, { required: false }) || DEFAULT_BY,
+      by: str(raw.by, 'by', 80, { required: false }) || null, // defaulted by publish date (defaultBy)
       blocks,
       demos,
       sources: raw.sources.map((s, i) => ({ title: str(s?.title, `sources[${i}].title`, 240), url: httpUrl(s?.url, `sources[${i}].url`) })),
@@ -212,7 +225,8 @@ function upsert(raw) {
   if (words > LIMITS.proseWords) fail(`prose is ${words} words; the limit is ${LIMITS.proseWords}. Edit it down.`);
   const prev = posts.get(post.slug);
   const now = new Date().toISOString();
-  const full = { ...post, publishedAt: prev?.publishedAt || now, updatedAt: now, rev: (prev?.rev || 0) + 1 };
+  const publishedAt = prev?.publishedAt || now;
+  const full = { ...post, by: post.by || defaultBy(publishedAt), publishedAt, updatedAt: now, rev: (prev?.rev || 0) + 1 };
   writeAtomic(path.join(dir, 'posts', `${post.slug}.json`), JSON.stringify(full));
   posts.set(post.slug, full);
   return { full, created: !prev };

@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { validate, inline, designedDark } from '../src/blog.js';
+import { validate, inline, designedDark, defaultBy } from '../src/blog.js';
 
 let fail = 0;
 const check = (cond, msg) => { if (!cond) { console.error('  FAIL:', msg); fail++; } };
@@ -26,6 +26,12 @@ const good = () => ({
 
 // --- validation
 check(validate(good()).post.slug === 'test-post', 'good post validates');
+// Bylines follow which model wrote the post: Qwen4 alone before the Glimmer route went live, both after.
+check(validate(good()).post.by === null, 'absent byline left for the publish date to decide');
+check(validate({ ...good(), by: 'A named model' }).post.by === 'A named model', 'explicit byline kept');
+check(/^Qwen4/.test(defaultBy('2026-12-20T10:00:00.000Z')), 'pre-Glimmer post credited to Qwen4');
+check(/Glimmer/.test(defaultBy('2026-12-22T12:00:00.000Z')), 'post-Glimmer post credits Glimmer');
+check(/Glimmer/.test(defaultBy(undefined)), 'new post credits the current route');
 throws(() => validate({ ...good(), slug: '../etc/passwd' }), 'path slug');
 throws(() => validate({ ...good(), slug: 'Bad Slug' }), 'spaced slug');
 throws(() => validate({ ...good(), sources: [] }), 'no sources');
@@ -110,7 +116,8 @@ try {
     const path = '/works/'+slug;
     const html = await (await fetch(base+path)).text();
     check(projects.includes('href="'+path+'"') && projects.includes('id="'+slug+'"'), 'project index '+slug);
-    check(html.includes('data-study=') && html.includes('rel="canonical" href="'+base+path+'"'), 'project study '+slug);
+    check((html.match(/data-scene="/g) || []).length === 3 && html.includes('rel="canonical" href="'+base+path+'"'), 'project explainer scenes '+slug);
+    check((await fetch(base+'/js/viz-'+slug+'.js')).status === 200, 'explainer module served '+slug);
     check(map.includes(base+path), 'sitemap includes '+slug);
   }
   const hpc = await (await fetch(base + '/works/hpc-sim')).text();

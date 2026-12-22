@@ -28,6 +28,7 @@ function paint(g) {
   shown = g;
   if (styleEl) styleEl.textContent = stylesheet(g);
   paintBust(g);
+  renumber(g);
   const tagline = $('#gallery-tagline');
   if (tagline) tagline.textContent = g.tagline;
   paintContrast(g);
@@ -48,6 +49,7 @@ function paint(g) {
     band.dataset.speed = String(g.restlessness);
     band.dataset.pull = String(g.cursorPull ?? 1);
     band.hidden = !g.fieldOn;
+    measureField();
     drawField();
   }
 
@@ -69,18 +71,9 @@ function armField() {
 
   // Measure one character rather than guessing: the monospace stack differs by
   // platform, and a wrong column count either wraps or leaves a ragged edge.
-  const probe = document.createElement('pre');
-  probe.style.cssText = 'position:absolute;visibility:hidden;margin:0;font:inherit';
-  probe.textContent = 'M'.repeat(100);
-  pre.parentElement.append(probe);
-  const charW = probe.getBoundingClientRect().width / 100 || 6.6;
-  probe.remove();
-
-  fieldState = {
-    band, pre, charW,
-    cols: Math.max(20, Math.ceil(band.clientWidth / charW) + 1),
-    focus: { x: 0.5, y: 0.5 },
-    phase: 0,
+  fieldState = { band, pre, charW: 6.6, cols: 20, focus: { x: 0.5, y: 0.5 }, phase: 0, read: null };
+  measureField();
+  Object.assign(fieldState, {
     read() {
       const d = band.dataset;
       return {
@@ -90,8 +83,31 @@ function armField() {
         pull: d.pull === undefined ? 1 : Number(d.pull),
       };
     },
-  };
+  });
+  armFieldEvents(band);
+}
 
+// Columns follow the band's width and the <pre>'s character width, which a
+// mutation of ornamentScale changes, so paint() re-measures as well as resize.
+function measureField() {
+  if (!fieldState) return;
+  const { band, pre } = fieldState;
+  const probe = document.createElement('pre');
+  // The probe must carry the <pre>'s own font: the band around it is set in the
+  // body size, so measuring there overcounted the width by about a third and
+  // the field stopped two-thirds of the way across its frame.
+  const cs = getComputedStyle(pre);
+  probe.style.cssText = 'position:absolute;visibility:hidden;margin:0;white-space:pre';
+  probe.style.font = cs.font;
+  probe.style.letterSpacing = cs.letterSpacing;
+  probe.textContent = 'M'.repeat(100);
+  pre.parentElement.append(probe);
+  fieldState.charW = probe.getBoundingClientRect().width / 100 || 6.6;
+  probe.remove();
+  fieldState.cols = Math.max(20, Math.ceil(band.clientWidth / fieldState.charW) + 1);
+}
+
+function armFieldEvents(band) {
   band.addEventListener('pointermove', (e) => {
     const r = band.getBoundingClientRect();
     fieldState.focus = {
@@ -101,9 +117,7 @@ function armField() {
     if (reduced) drawField();          // still interactive without animation
   }, { passive: true });
 
-  addEventListener('resize', () => {
-    fieldState.cols = Math.max(20, Math.ceil(band.clientWidth / fieldState.charW) + 1);
-  }, { passive: true });
+  addEventListener('resize', measureField, { passive: true });
 
   if (reduced) { drawField(); return; }
 
@@ -179,6 +193,20 @@ async function armScenes() {
         fail(el, err);
       }
     }
+  }
+}
+
+// Project lists are numbered by position on screen. The featured project is lifted to the top with CSS order,
+// which the browser applies without touching the DOM, so after a mutation the numbers are rewritten in the
+// order the reader sees: the featured one first, the rest in source order.
+function renumber(g) {
+  for (const box of document.querySelectorAll('[data-renumber]')) {
+    const items = [...box.children].filter((el) => el.dataset.id);
+    items.sort((a, b) => (b.dataset.id === g.featured) - (a.dataset.id === g.featured));
+    items.forEach((el, i) => {
+      const n = el.querySelector('.num, .jn');
+      if (n) n.textContent = String(i + 1).padStart(2, '0');
+    });
   }
 }
 

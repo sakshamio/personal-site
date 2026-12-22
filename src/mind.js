@@ -16,7 +16,7 @@
 import { SCHEMA, coerceGene, cleanText, isNight } from './genome.js';
 
 export const LIMITS = {
-  convictions: 6, conviction: 140, journal: 60, chronicle: 40,
+  convictions: 6, conviction: 220, journal: 60, chronicle: 40,
   assess: 320, title: 64, target: 240, why: 200,
   minSteps: 2, maxSteps: 8, minGenes: 2, maxGenes: 10,
   lapseAfter: 3,        // steps beyond plan before an arc lapses by itself

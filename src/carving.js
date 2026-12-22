@@ -17,11 +17,25 @@ export function stitchGrids(aText, bText, mode, at, blank, suture, ref = null) {
   const rowsOf = (t) => t.replace(/^\n/, '').split('\n');
   const A = rowsOf(aText), B = rowsOf(bText);
   const RA = ref ? rowsOf(ref[0]) : A, RB = ref ? rowsOf(ref[1]) : B;
-  const H = Math.max(RA.length, RB.length);
+  // Register the two sitters by their heads, not their bounding boxes. The carvings differ in pose and drape
+  // (Constantine is a three-quarter head over a wide mantle, Caracalla a frontal head 21 columns narrower), so
+  // centring the boxes put one face across the other's shoulder. The anchor is the top of the stone and the
+  // mean column of the stone in the upper 45% of the rows: roughly the crown of the head and its centre line.
+  const anchor = (rows) => {
+    const top = Math.max(0, rows.findIndex((r) => /[^ ]/.test(r)));
+    const last = top + Math.max(1, Math.round((rows.length - top) * 0.45));
+    let sum = 0, n = 0;
+    for (let y = top; y < last && y < rows.length; y++) {
+      for (let x = 0; x < rows[y].length; x++) if (rows[y][x] !== ' ') { sum += x; n++; }
+    }
+    return { top, cx: n ? Math.round(sum / n) : Math.floor(Math.max(...rows.map((r) => r.length)) / 2) };
+  };
   const widthOf = (rows) => Math.max(...rows.map((r) => r.length));
-  const W = Math.max(widthOf(RA), widthOf(RB));
-  const geo = (refRows) => ({ oy: Math.floor((H - refRows.length) / 2), ox: Math.floor((W - widthOf(refRows)) / 2) });
-  const GA = geo(RA), GB = geo(RB);
+  const KA = anchor(RA), KB = anchor(RB);
+  const left = Math.min(-KA.cx, -KB.cx), right = Math.max(widthOf(RA) - KA.cx, widthOf(RB) - KB.cx);
+  const up = Math.min(-KA.top, -KB.top), down = Math.max(RA.length - KA.top, RB.length - KB.top);
+  const W = right - left, H = down - up;
+  const GA = { ox: -KA.cx - left, oy: -KA.top - up }, GB = { ox: -KB.cx - left, oy: -KB.top - up };
   const cell = (rows, g, x, y) => {
     const row = rows[y - g.oy];
     if (row === undefined) return blank;
@@ -55,11 +69,23 @@ const SUTURE = { vertical: (x, y) => (y % 2 ? '+' : '|'), horizontal: (x) => (x 
 
 // The carving the genome asks for: one sitter, or a chimera with a stable key
 // (so the client can tell when it has to re-carve).
+// Constantine is carved in three-quarter profile; the others face the viewer. A seam
+// through two faces in different poses lines up no features at all (an eye meets an
+// ear), so for a mismatched pair the graft keeps the primary's face whole and takes
+// the donor only beyond it. The caption reports the seam actually used.
+const POSE = { constantine: 'profile' };
+const poseOf = (id) => POSE[id] || 'frontal';
+function seamAt(g, a, b) {
+  const asked = Math.round((g.stitchAt ?? 0.5) * 100) / 100;
+  if (poseOf(a.id) === poseOf(b.id)) return asked;
+  return Math.max(asked, g.stitch === 'horizontal' ? 0.62 : 0.7);
+}
+
 export function carving(g) {
   const a = bustById(g.bust);
   if (!g.stitch || g.stitch === 'none' || g.bustB === a.id) return { key: a.id, art: a.art, name: a.name, caption: a.caption };
   const b = bustById(g.bustB);
-  const at = Math.round((g.stitchAt ?? 0.5) * 100) / 100;
+  const at = seamAt(g, a, b);
   return {
     key: `${a.id}+${b.id}:${g.stitch}:${at}`,
     art: stitchGrids(a.art, b.art, g.stitch, at, ' ', SUTURE[g.stitch] || SUTURE.vertical),
@@ -74,5 +100,5 @@ export function carvingLumens(lumens, g) {
   const b = bustById(g.bustB);
   if (!lumens[a.id] || !lumens[b.id]) return lumens[a.id];
   // Sutures read as a shallow groove: a fixed mid-dark level.
-  return stitchGrids(lumens[a.id], lumens[b.id], g.stitch, Math.round((g.stitchAt ?? 0.5) * 100) / 100, '.', () => 'K', [a.art, b.art]);
+  return stitchGrids(lumens[a.id], lumens[b.id], g.stitch, seamAt(g, a, b), '.', () => 'K', [a.art, b.art]);
 }

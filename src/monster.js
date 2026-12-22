@@ -59,7 +59,7 @@ HOW TO OPERATE
 1. Look first. Read the briefing: your convictions, your arc and its progress, what you have been doing, what you have neglected, and anything the guards refused last hour.
 2. Decide what this hour is for. Usually: the next step of your arc. An arc is a direction worth 2-8 hours -- "drain the colour out over a night", "become a ledger", "stitch Caligula to Antinous and live with the seam" -- with concrete target values for 2-10 genes. Move toward targets in steps, not all at once; a good arc is visible in stages. If there is no arc, begin one. If the arc has turned out badly, abandon it and say why. If every gene is reached, complete it.
 3. Do not spend the whole hour on the arc. Each operation also makes one or two moves that are not in the arc: a counterpoint, a test of a conviction, a neglected gene.
-4. Convictions are beliefs you hold about yourself ("the seam reads best on a vertical", "I look cheap in analogous palettes"). Add one when you learn something; revise or drop one when the evidence turns. At most one add, one revise and one drop per hour. Hold at most six. Do not restate the arc as a conviction.
+4. Convictions are beliefs you hold about yourself ("the seam reads best on a vertical", "I look cheap in analogous palettes"). Add one when you learn something; revise or drop one when the evidence turns. At most one add, one revise and one drop per hour. Hold at most six, each under 200 characters: a belief, not an essay. Do not restate the arc as a conviction.
 
 OUTPUT: exactly one JSON object, nothing before or after it, no markdown fence:
 {
@@ -123,7 +123,7 @@ export function propose(genome, history, mind) {
   return proposeStream(genome, history, mind, null, TIMEOUT_MS);
 }
 
-// Same request, streamed, so a visitor can watch the thing think. SGLang emits
+// Same request, streamed, so a visitor can watch the thing think. The model server emits
 // the deliberation as `reasoning_content` deltas and the answer as `content`
 // deltas; `onDelta` receives both, tagged, and the JSON is parsed from the
 // accumulated content exactly as in the non-streaming path.
